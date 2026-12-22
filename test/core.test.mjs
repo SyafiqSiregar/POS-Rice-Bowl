@@ -9,6 +9,8 @@ import {
   calculateRecipeCost,
   calculateReport,
   calculateShiftExpected,
+  isDrinkCategory,
+  summarizeCategorySplit,
   validateCartIngredients,
   validateCartStock,
 } from '../www/js/calc.js';
@@ -28,6 +30,8 @@ import {
   validateEntireCart,
 } from '../www/js/inventory.js';
 import { INITIAL_INGREDIENTS, INITIAL_PRODUCTS } from '../www/js/db.js';
+import { clearCartState, getCartState, patchCartState } from '../www/js/cart-store.js';
+import { buildSyncBatch, signSyncPayload } from '../www/js/sync.js';
 
 // 1. Cart totals with % discount + PPN 11%
 const c1 = calculateCart({
@@ -475,4 +479,62 @@ for (const p of INITIAL_PRODUCTS) {
   assert.equal(calculateInventoryRecipeCost(recipe, umamiIngList), expectedHpp[p.sku], `HPP mismatch for ${p.sku}`);
 }
 
-console.log('ALL CORE CHECKS PASSED (15/15)');
+// 16. Consolidated helpers: camelCase/snake_case parity & unified drink category split
+const sampleUmamiRecipe = INITIAL_PRODUCTS[0].recipeKeys.map((r) => ({ ingredientId: r.key, qty: r.qty }));
+assert.equal(calculateRecipeCost(sampleUmamiRecipe, umamiIngByKey), expectedHpp['RBL-001']);
+assert.equal(calculateRecipeCost(sampleUmamiRecipe, umamiIngList), expectedHpp['RBL-001']);
+const camelHealth = calculateIngredientHealth(
+  [{ id: 'c1', name: 'Saus', unit: 'ml', stock: 50, minStock: 100, unitCost: 45, active: true }],
+  []
+);
+assert.equal(camelHealth.lowCount, 1);
+assert.equal(camelHealth.items[0].minStock, 100);
+assert.equal(camelHealth.items[0].unitCost, 45);
+assert.equal(isDrinkCategory('Coffee & Tea'), true);
+assert.equal(isDrinkCategory('Beverage'), true);
+assert.equal(isDrinkCategory('Rice Bowl'), false);
+const catSummary = summarizeCategorySplit([
+  { status: 'completed', items: [{ category: 'Coffee', qty: 2, price: 15000 }, { category: 'Rice Bowl', qty: 1, price: 25000 }] },
+  { status: 'void', items: [{ category: 'Coffee', qty: 1, price: 15000 }] },
+]);
+assert.equal(catSummary.drinkRev, 30000);
+assert.equal(catSummary.drinkQty, 2);
+assert.equal(catSummary.foodRev, 25000);
+assert.equal(catSummary.foodQty, 1);
+
+// 17. Persistent cart-store draft across page navigation
+clearCartState(true);
+const drafted = patchCartState({
+  cart: [{ id: 'p1', sku: 'RBL-001', name: 'Telur Sambal Matah', price: 15000, qty: 2, recipe: [] }],
+  discountType: 'Rp',
+  discountValue: 3000,
+  paymentMethod: 'QRIS',
+  tableNo: 'Meja 4',
+  orderNote: 'Sambal pisah',
+});
+assert.equal(drafted.cart.length, 1);
+assert.equal(getCartState().tableNo, 'Meja 4');
+assert.equal(getCartState().paymentMethod, 'QRIS');
+clearCartState(false);
+assert.equal(getCartState().cart.length, 0);
+assert.equal(getCartState().ppnActive, false);
+
+// 18. Outbox sync batch & HMAC-SHA256 signing (Fase 3)
+const batch = buildSyncBatch({
+  transactions: [
+    { id: 'tx-1', sync_status: 'pending' },
+    { id: 'tx-2', sync_status: 'synced' },
+  ],
+  shifts: [{ id: 'sh-1', sync_status: 'pending' }],
+});
+assert.equal(batch.totalPending, 2);
+assert.equal(batch.stores.transactions.length, 1);
+assert.equal(batch.stores.transactions[0].id, 'tx-1');
+const sigA = await signSyncPayload('{"ok":true}', 'my-secret', '1700000000000');
+const sigB = await signSyncPayload('{"ok":true}', 'my-secret', '1700000000000');
+const sigC = await signSyncPayload('{"ok":false}', 'my-secret', '1700000000000');
+assert.equal(sigA.length, 64);
+assert.equal(sigA, sigB);
+assert.notEqual(sigA, sigC);
+
+console.log('ALL CORE CHECKS PASSED (18/18)');

@@ -278,9 +278,8 @@ export function estimateIngredientPortions(ingredient, products = []) {
 export function calculateRecipeCost(recipe = [], ingredients = []) {
   const clean = normalizeRecipe(recipe);
   if (!clean.length) return 0;
-  const ingMap = new Map(
-    (ingredients || []).map((i) => [i.id, normalizeIngredient(i)])
-  );
+  const ingList = ingredients instanceof Map ? Array.from(ingredients.values()) : ingredients || [];
+  const ingMap = new Map(ingList.map((i) => [i.id, normalizeIngredient(i)]));
   let total = 0;
   for (const r of clean) {
     const ing = ingMap.get(r.ingredientId);

@@ -5,23 +5,39 @@ import { calculateCart, calculatePayment, KASIR_MAX_DISC_PCT, KASIR_MAX_DISC_RP 
 import { evaluateMenuAvailability, validateCartChange, validateEntireCart } from '../inventory.js';
 import { getUser, isAdmin } from '../auth.js';
 import { clear, el, formatRupiah, parseRupiah } from '../utils.js';
-import { categoryIconName, openModal, requestAdminApproval, svgIcon, toast } from '../ui.js';
+import { categoryIconName, createSelect, openModal, requestAdminApproval, svgIcon, toast } from '../ui.js';
 import { openReceiptModal } from '../receipt.js';
 import { openCloseShiftModal, openStartShiftModal } from '../shift-ui.js';
+import { clearCartState, getCartState, patchCartState } from '../cart-store.js';
 
 export function mountKasir(host, { shiftSlot = null, onInventoryChanged = null } = {}) {
+  const initialDraft = getCartState();
   let products = [];
   let ingredients = [];
-  let cart = [];
+  let cart = initialDraft.cart.map((item) => ({ ...item }));
   let currentCategory = 'Semua';
   let searchQuery = '';
-  let discountType = '%';
-  let discountValue = 0;
-  let ppnActive = true;
-  let paymentMethod = 'Tunai';
+  let discountType = initialDraft.discountType;
+  let discountValue = initialDraft.discountValue;
+  let ppnActive = initialDraft.ppnActive;
+  let paymentMethod = initialDraft.paymentMethod;
   let sheetOpen = false;
   let storeInfo = { name: 'UMAMI Rice Bowl', address: 'Jl. Utama No. 1', phone: '', stockEnabled: false };
   let activeShift = null;
+
+  function persistDraft(extraPatch = {}) {
+    patchCartState({
+      cart,
+      discountType,
+      discountValue,
+      ppnActive,
+      paymentMethod,
+      tableNo: tableInput?.value ?? initialDraft.tableNo,
+      customerName: customerInput?.value ?? initialDraft.customerName,
+      orderNote: noteInput?.value ?? initialDraft.orderNote,
+      ...extraPatch,
+    });
+  }
 
   const isTracked = (p) => Boolean(storeInfo.stockEnabled) && p.trackStock !== false;
 
@@ -67,6 +83,7 @@ export function mountKasir(host, { shiftSlot = null, onInventoryChanged = null }
     maxlength: '24',
     autocomplete: 'off',
     class: 'input cart-meta-input',
+    value: initialDraft.tableNo,
     placeholder: 'Meja / TA',
     'aria-label': 'Nomor meja',
   });
@@ -76,6 +93,7 @@ export function mountKasir(host, { shiftSlot = null, onInventoryChanged = null }
     maxlength: '60',
     autocomplete: 'off',
     class: 'input cart-meta-input',
+    value: initialDraft.customerName,
     placeholder: 'Nama pelanggan',
     'aria-label': 'Nama pelanggan',
   });
@@ -85,6 +103,7 @@ export function mountKasir(host, { shiftSlot = null, onInventoryChanged = null }
     maxlength: '200',
     autocomplete: 'off',
     class: 'input cart-meta-input',
+    value: initialDraft.orderNote,
     placeholder: 'Catatan: sambal pisah, es sedikit...',
     'aria-label': 'Catatan pesanan',
   });
@@ -140,21 +159,24 @@ export function mountKasir(host, { shiftSlot = null, onInventoryChanged = null }
   }
 
   for (const inp of [tableInput, customerInput, noteInput]) {
-    inp.addEventListener('input', syncOrderMetaSummary);
+    inp.addEventListener('input', () => {
+      syncOrderMetaSummary();
+      persistDraft();
+    });
   }
+  syncOrderMetaSummary();
 
   const subtotalVal = el('span', { class: 'calc-val num' }, 'Rp 0');
-  const discTypeSel = el(
-    'select',
-    { class: 'select', 'aria-label': 'Jenis diskon' },
-    el('option', { value: '%' }, '%'),
-    el('option', { value: 'Rp' }, 'Rp')
-  );
+  const discTypeSel = createSelect({
+    ariaLabel: 'Jenis diskon',
+    options: ['%', 'Rp'],
+    value: discountType,
+  });
   const discInput = el('input', {
     type: 'number',
     min: '0',
     step: '1',
-    value: '0',
+    value: String(discountValue),
     class: 'input num',
     'aria-label': 'Nilai diskon',
   });
@@ -164,7 +186,7 @@ export function mountKasir(host, { shiftSlot = null, onInventoryChanged = null }
     type: 'button',
     class: 'switch',
     role: 'switch',
-    'aria-checked': 'true',
+    'aria-checked': String(ppnActive),
     'aria-label': 'Aktifkan PPN 11%',
   });
   const totalAmt = el('span', { class: 'amt num' }, 'Rp 0');
@@ -181,6 +203,7 @@ export function mountKasir(host, { shiftSlot = null, onInventoryChanged = null }
         onClick: () => {
           paymentMethod = method;
           updatePaymentMethodUI();
+          persistDraft();
         },
       },
       svgIcon(icon, 'icon-sm'),
@@ -196,10 +219,15 @@ export function mountKasir(host, { shiftSlot = null, onInventoryChanged = null }
       'aria-label': 'Kosongkan keranjang',
       title: 'Kosongkan keranjang',
       onClick: () => {
-        if (!cart.length && !tableInput.value && !customerInput.value && !noteInput.value) return;
+        if (!cart.length && !tableInput.value && !customerInput.value && !noteInput.value && !discountValue) return;
+        const reset = clearCartState(typeof storeInfo.ppnActive === 'boolean' ? storeInfo.ppnActive : true);
         cart = [];
-        discountValue = 0;
+        discountType = reset.discountType;
+        discountValue = reset.discountValue;
+        ppnActive = reset.ppnActive;
+        discTypeSel.value = discountType;
         discInput.value = '0';
+        ppnSwitch.setAttribute('aria-checked', String(ppnActive));
         resetOrderMeta();
         setSheet(false);
         renderCart();
@@ -319,7 +347,11 @@ export function mountKasir(host, { shiftSlot = null, onInventoryChanged = null }
       existing.qty = desiredQty;
     } else {
       cart.push({ id: product.id, sku: product.sku, name: product.name, price: product.price, qty: 1, recipe: product.recipe || [] });
+      if (Number(product.price) <= 0) {
+        toast(`Harga "${product.name}" masih Rp 0. Atur di Kelola Menu jika diperlukan.`, 'info');
+      }
     }
+    persistDraft();
     renderCart();
     renderProducts();
   }
@@ -344,6 +376,7 @@ export function mountKasir(host, { shiftSlot = null, onInventoryChanged = null }
       }
       cart[idx].qty = nextQty;
     }
+    persistDraft();
     renderCart();
     renderProducts();
   }
@@ -796,9 +829,14 @@ export function mountKasir(host, { shiftSlot = null, onInventoryChanged = null }
           getUser()
         );
         close();
+        const reset = clearCartState(typeof storeInfo.ppnActive === 'boolean' ? storeInfo.ppnActive : true);
         cart = [];
-        discountValue = 0;
+        discountType = reset.discountType;
+        discountValue = reset.discountValue;
+        ppnActive = reset.ppnActive;
+        discTypeSel.value = discountType;
         discInput.value = '0';
+        ppnSwitch.setAttribute('aria-checked', String(ppnActive));
         resetOrderMeta();
         setSheet(false);
         await reloadProducts();
@@ -823,15 +861,18 @@ export function mountKasir(host, { shiftSlot = null, onInventoryChanged = null }
   });
   discTypeSel.addEventListener('change', () => {
     discountType = discTypeSel.value;
+    persistDraft();
     renderCart();
   });
   discInput.addEventListener('input', () => {
     discountValue = Math.max(0, Number(discInput.value) || 0);
+    persistDraft();
     renderCart();
   });
   ppnSwitch.addEventListener('click', () => {
     ppnActive = !ppnActive;
     ppnSwitch.setAttribute('aria-checked', String(ppnActive));
+    persistDraft({ ppnTouched: true });
     renderCart();
   });
 
@@ -856,12 +897,24 @@ export function mountKasir(host, { shiftSlot = null, onInventoryChanged = null }
   async function reloadProducts() {
     [products, ingredients] = await Promise.all([getActiveProducts(), getActiveIngredients()]);
     activeShift = await getOpenShift();
+    if (cart.length > 0) {
+      const prodById = new Map(products.map((p) => [p.id, p]));
+      cart = cart
+        .map((item) => {
+          const master = prodById.get(item.id);
+          if (!master) return null;
+          return { ...item, sku: master.sku, name: master.name, price: master.price, recipe: master.recipe || [] };
+        })
+        .filter(Boolean);
+      persistDraft();
+    }
     const store = await getMeta('store');
     if (store?.name) {
       storeInfo = store;
-      if (cart.length === 0 && typeof store.ppnActive === 'boolean') {
+      if (cart.length === 0 && !getCartState().ppnTouched && typeof store.ppnActive === 'boolean') {
         ppnActive = store.ppnActive;
         ppnSwitch.setAttribute('aria-checked', String(ppnActive));
+        persistDraft();
       }
     }
     renderShiftBanner();

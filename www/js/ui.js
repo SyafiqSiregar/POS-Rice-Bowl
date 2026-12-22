@@ -78,6 +78,12 @@ const ICON_PATHS = {
   chevronLeft: [
     ['polyline', { points: '15 18 9 12 15 6' }],
   ],
+  chevronDown: [
+    ['polyline', { points: '6 9 12 15 18 9' }],
+  ],
+  checkPlain: [
+    ['polyline', { points: '20 6 9 17 4 12' }],
+  ],
   x: [
     ['line', { x1: 18, y1: 6, x2: 6, y2: 18 }],
     ['line', { x1: 6, y1: 6, x2: 18, y2: 18 }],
@@ -261,6 +267,242 @@ export function toast(message, type = 'info') {
   setTimeout(() => node.remove(), 2800);
 }
 
+// iPadOS-Safe Custom Select Control (zero inline styles; drop-in .value/.disabled/'change' API)
+let activeSelectCloser = null;
+
+export function closeActiveSelect() {
+  if (typeof activeSelectCloser === 'function') {
+    const fn = activeSelectCloser;
+    activeSelectCloser = null;
+    fn();
+  }
+}
+
+function normalizeSelectOptions(options = []) {
+  return options.map((opt) =>
+    typeof opt === 'string'
+      ? { value: opt, label: opt }
+      : { value: String(opt?.value ?? ''), label: String(opt?.label ?? opt?.value ?? '') }
+  );
+}
+
+export function createSelect({
+  options = [],
+  value = '',
+  placeholder = 'Pilih...',
+  className = '',
+  triggerClass = '',
+  ariaLabel = '',
+  searchable = null,
+  disabled = false,
+  onChange = null,
+} = {}) {
+  const items = normalizeSelectOptions(options);
+  let currentValue = items.some((o) => o.value === String(value))
+    ? String(value)
+    : items[0]?.value ?? '';
+  let isDisabled = Boolean(disabled);
+  let isOpen = false;
+  let searchTerm = '';
+
+  const labelEl = el('span', { class: 'ui-select-label' });
+  const trigger = el(
+    'button',
+    {
+      type: 'button',
+      class: ['select', 'ui-select-trigger', triggerClass].filter(Boolean).join(' '),
+      'aria-haspopup': 'listbox',
+      'aria-expanded': 'false',
+      'aria-label': ariaLabel || null,
+      disabled: isDisabled,
+    },
+    labelEl,
+    svgIcon('chevronDown', 'icon-sm ui-select-chevron')
+  );
+
+  const showSearch = searchable !== null ? Boolean(searchable) : items.length >= 6;
+  const searchIn = showSearch
+    ? el('input', {
+        type: 'search',
+        class: 'input input-compact ui-select-search',
+        placeholder: 'Cari pilihan...',
+        'aria-label': 'Cari pilihan',
+      })
+    : null;
+  const listEl = el('div', { class: 'ui-select-list' });
+  const menu = el('div', { class: 'ui-select-menu', role: 'listbox', hidden: true }, searchIn, listEl);
+  const root = el('div', { class: ['ui-select', className].filter(Boolean).join(' ') }, trigger, menu);
+
+  function syncLabel() {
+    const selected = items.find((o) => o.value === currentValue);
+    labelEl.textContent = selected ? selected.label : placeholder;
+  }
+
+  function renderOptions() {
+    listEl.replaceChildren();
+    const q = searchTerm.trim().toLowerCase();
+    const filtered = q ? items.filter((o) => o.label.toLowerCase().includes(q)) : items;
+    if (!filtered.length) {
+      listEl.appendChild(el('div', { class: 'ui-select-empty' }, 'Tidak ada pilihan cocok.'));
+      return;
+    }
+    for (const opt of filtered) {
+      const active = opt.value === currentValue;
+      const btn = el(
+        'button',
+        {
+          type: 'button',
+          class: 'ui-select-opt',
+          role: 'option',
+          'aria-selected': String(active),
+          dataset: { value: opt.value },
+          onClick: () => {
+            const changed = currentValue !== opt.value;
+            currentValue = opt.value;
+            syncLabel();
+            closeMenu();
+            trigger.focus();
+            if (changed) {
+              root.dispatchEvent(new Event('change', { bubbles: true }));
+              if (onChange) onChange(currentValue, opt);
+            }
+          },
+        },
+        el('span', { class: 'ui-select-opt-text' }, opt.label),
+        active ? svgIcon('checkPlain', 'icon-sm') : null
+      );
+      listEl.appendChild(btn);
+    }
+  }
+
+  let raiseTargets = [];
+  function toggleRaise(add) {
+    if (add) {
+      raiseTargets = [
+        root.closest('.bom-row'),
+        root.closest('.form-grid-2'),
+        root.closest('.field'),
+        root.closest('.cart-calc'),
+      ].filter(Boolean);
+      for (const node of raiseTargets) node.classList.add('has-open-select');
+    } else {
+      for (const node of raiseTargets) node.classList.remove('has-open-select');
+      raiseTargets = [];
+    }
+  }
+
+  function onDocPointerDown(e) {
+    if (!root.isConnected || !root.contains(e.target)) {
+      closeMenu();
+    }
+  }
+
+  function onDocKeyDown(e) {
+    if (!root.isConnected) {
+      closeMenu();
+      return;
+    }
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      closeMenu();
+      trigger.focus();
+    }
+  }
+
+  function openMenu() {
+    if (isDisabled || isOpen) return;
+    closeActiveSelect();
+
+    const trigRect = trigger.getBoundingClientRect();
+    const scrollParent = root.closest('.modal-body');
+    const bounds = scrollParent
+      ? scrollParent.getBoundingClientRect()
+      : { top: 0, bottom: window.innerHeight };
+    const spaceBelow = Math.min(bounds.bottom, window.innerHeight) - trigRect.bottom;
+    const spaceAbove = trigRect.top - Math.max(bounds.top, 0);
+    const openUp = spaceBelow < 240 && spaceAbove > spaceBelow;
+    const chosenSpace = openUp ? spaceAbove : spaceBelow;
+    root.classList.toggle('is-up', openUp);
+    root.classList.toggle('is-tight', chosenSpace < 292);
+
+    searchTerm = '';
+    if (searchIn) searchIn.value = '';
+    renderOptions();
+
+    isOpen = true;
+    root.classList.add('is-open');
+    toggleRaise(true);
+    menu.hidden = false;
+    trigger.setAttribute('aria-expanded', 'true');
+    activeSelectCloser = closeMenu;
+
+    document.addEventListener('pointerdown', onDocPointerDown, true);
+    document.addEventListener('keydown', onDocKeyDown, true);
+
+    if (scrollParent) menu.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+
+    if (searchIn && !window.matchMedia('(pointer: coarse)').matches) {
+      setTimeout(() => searchIn.focus(), 10);
+    } else {
+      const selectedBtn = listEl.querySelector('[aria-selected="true"]');
+      if (selectedBtn) selectedBtn.scrollIntoView({ block: 'nearest' });
+    }
+  }
+
+  function closeMenu() {
+    if (!isOpen) return;
+    isOpen = false;
+    root.classList.remove('is-open', 'is-up', 'is-tight');
+    toggleRaise(false);
+    menu.hidden = true;
+    trigger.setAttribute('aria-expanded', 'false');
+    document.removeEventListener('pointerdown', onDocPointerDown, true);
+    document.removeEventListener('keydown', onDocKeyDown, true);
+    if (activeSelectCloser === closeMenu) activeSelectCloser = null;
+  }
+
+  trigger.addEventListener('click', () => {
+    if (isOpen) closeMenu();
+    else openMenu();
+  });
+
+  if (searchIn) {
+    searchIn.addEventListener('input', () => {
+      searchTerm = searchIn.value;
+      renderOptions();
+    });
+  }
+
+  Object.defineProperty(root, 'value', {
+    get() {
+      return currentValue;
+    },
+    set(nextVal) {
+      const str = String(nextVal ?? '');
+      if (items.some((o) => o.value === str)) {
+        currentValue = str;
+        syncLabel();
+        if (isOpen) renderOptions();
+      }
+    },
+  });
+
+  Object.defineProperty(root, 'disabled', {
+    get() {
+      return isDisabled;
+    },
+    set(flag) {
+      isDisabled = Boolean(flag);
+      trigger.disabled = isDisabled;
+      if (isDisabled) closeMenu();
+    },
+  });
+
+  syncLabel();
+  return root;
+}
+
 // Open a native <dialog> modal cleanly and return a close handle.
 export function openModal({ title, bodyNodes = [], footerNodes = [], onClose = null }) {
   const dlg = el('dialog', { class: 'modal' });
@@ -280,6 +522,7 @@ export function openModal({ title, bodyNodes = [], footerNodes = [], onClose = n
   function close(result = null) {
     if (closed) return;
     closed = true;
+    closeActiveSelect();
     dlg.close();
     dlg.remove();
     if (onClose) onClose(result);
@@ -287,10 +530,17 @@ export function openModal({ title, bodyNodes = [], footerNodes = [], onClose = n
 
   dlg.addEventListener('cancel', (e) => {
     e.preventDefault();
+    if (dlg.querySelector('.ui-select.is-open')) {
+      closeActiveSelect();
+      return;
+    }
     close(null);
   });
   dlg.addEventListener('click', (e) => {
-    if (e.target === dlg) close(null);
+    if (e.target === dlg) {
+      closeActiveSelect();
+      close(null);
+    }
   });
 
   document.body.appendChild(dlg);

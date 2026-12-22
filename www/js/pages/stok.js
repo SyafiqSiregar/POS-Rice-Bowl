@@ -13,7 +13,7 @@ import { calculateRecipeCost, evaluateMenuAvailability, normalizeRecipe } from '
 import { openRecipeEditorModal } from '../inventory-modals.js';
 import { getUser, isAdmin } from '../auth.js';
 import { clear, el, formatRupiah, resizeImageFile } from '../utils.js';
-import { openModal, svgIcon, toast } from '../ui.js';
+import { createSelect, openModal, svgIcon, toast } from '../ui.js';
 
 const PRODUCT_CATEGORIES = ['Paket', 'Ayam Goreng', 'Makanan', 'Minuman', 'Tambahan', 'Sembako', 'Lainnya'];
 
@@ -207,7 +207,14 @@ export function mountStok(host, { onNavigate = null, onInventoryChanged = null }
             'div',
             { class: 'data-row-main' },
             el('div', { class: 'data-row-title' }, p.name),
-            el('div', { class: 'data-row-badges' }, el('span', { class: 'badge badge-muted' }, p.category), statusBadge, recipeBadge),
+            el(
+              'div',
+              { class: 'data-row-badges' },
+              el('span', { class: 'badge badge-muted' }, p.category),
+              statusBadge,
+              recipeBadge,
+              Number(p.price) <= 0 ? el('span', { class: 'badge badge-warning' }, 'Harga belum diatur') : null
+            ),
             el(
               'div',
               { class: 'data-row-sub num' },
@@ -225,13 +232,11 @@ export function mountStok(host, { onNavigate = null, onInventoryChanged = null }
     let trackStock = existing ? existing.trackStock !== false : stockEnabled;
     const nameIn = el('input', { type: 'text', class: 'input', value: existing?.name || '', placeholder: 'Contoh: Ayam Goreng Krispi Dada' });
     const skuIn = el('input', { type: 'text', class: 'input num', value: existing?.sku || '', placeholder: 'Contoh: AYM-003' });
-    const catIn = el(
-      'select',
-      { class: 'select' },
-      ...PRODUCT_CATEGORIES.map((c) =>
-        el('option', { value: c, selected: (existing?.category || 'Ayam Goreng') === c }, c)
-      )
-    );
+    const catIn = createSelect({
+      ariaLabel: 'Kategori menu',
+      options: PRODUCT_CATEGORIES,
+      value: existing?.category || 'Ayam Goreng',
+    });
     const priceIn = el('input', { type: 'number', min: '0', class: 'input num', value: existing ? String(existing.price) : '' });
     const buyIn = el('input', { type: 'number', min: '0', class: 'input num', value: existing ? String(existing.buyPrice || 0) : '0' });
     const stockIn = el('input', {
@@ -401,12 +406,14 @@ export function mountStok(host, { onNavigate = null, onInventoryChanged = null }
   }
 
   function openAdjustModal(prod) {
-    const modeSel = el(
-      'select',
-      { class: 'select' },
-      el('option', { value: 'add' }, 'Tambah Stok (Restok)'),
-      el('option', { value: 'sub' }, 'Kurangi Stok (Rusak / Hilang)')
-    );
+    const modeSel = createSelect({
+      ariaLabel: 'Tipe penyesuaian stok',
+      options: [
+        { value: 'add', label: 'Tambah Stok (Restok)' },
+        { value: 'sub', label: 'Kurangi Stok (Rusak / Hilang)' },
+      ],
+      value: 'add',
+    });
     const qtyIn = el('input', { type: 'number', min: '1', value: '1', class: 'input num' });
     const reasonIn = el('textarea', { class: 'textarea', placeholder: 'Contoh: Belanja supplier / barang kadaluarsa' });
     const errText = el('div', { class: 'field-error', role: 'alert', hidden: true });

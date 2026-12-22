@@ -1,5 +1,7 @@
 // Pure POS calculation, stock validation, and anti-fraud discount rules.
 
+import { calculateRecipeCost as calculateInventoryRecipeCost, roundQty } from './inventory.js';
+
 export const PPN_RATE = 0.11;
 export const KASIR_MAX_DISC_PCT = 10;
 export const KASIR_MAX_DISC_RP = 20000;
@@ -91,10 +93,6 @@ export function validateCartStock(cartItems, productById, { stockEnabled = true 
   return { ok: errors.length === 0, errors };
 }
 
-function roundQty(val) {
-  return Math.round((Number(val) || 0) * 100) / 100;
-}
-
 // Compute max sellable portions for a product based on its ingredient recipe (null = unrestricted).
 export function calculateProductPortions(product, ingredientById) {
   const recipe = Array.isArray(product?.recipe) ? product.recipe.filter((r) => r && r.ingredientId && Number(r.qty) > 0) : [];
@@ -111,17 +109,9 @@ export function calculateProductPortions(product, ingredientById) {
   return Number.isFinite(minPortions) ? minPortions : 0;
 }
 
-// Calculate estimated COGS (HPP) from a recipe's ingredient unit costs.
+// Calculate estimated COGS (HPP) from a recipe's ingredient unit costs (delegates to single inventory helper).
 export function calculateRecipeCost(recipe = [], ingredientById) {
-  if (!Array.isArray(recipe) || !recipe.length) return 0;
-  let total = 0;
-  for (const item of recipe) {
-    if (!item?.ingredientId || !(Number(item.qty) > 0)) continue;
-    const ing = ingredientById.get(item.ingredientId);
-    if (!ing) continue;
-    total += Number(item.qty) * (Number(ing.unit_cost) || 0);
-  }
-  return Math.round(total);
+  return calculateInventoryRecipeCost(recipe, ingredientById);
 }
 
 // Validate combined raw-ingredient demand across all items in cart (blocks checkout when insufficient).
@@ -192,7 +182,7 @@ export function calculateIngredientHealth(ingredients = [], products = []) {
 
   const items = activeIngs.map((ing) => {
     const stock = Math.max(0, roundQty(ing.stock));
-    const minStock = Math.max(0, roundQty(ing.min_stock));
+    const minStock = Math.max(0, roundQty(ing.minStock ?? ing.min_stock));
     let status = 'aman';
     if (stock <= 0) {
       status = 'habis';
@@ -223,7 +213,7 @@ export function calculateIngredientHealth(ingredients = [], products = []) {
       unit: ing.unit || 'gram',
       stock,
       minStock,
-      unitCost: Math.round(Number(ing.unit_cost) || 0),
+      unitCost: Math.round(Number(ing.unitCost ?? ing.unit_cost) || 0),
       status,
       ratio,
       menuCount: usages.length,
@@ -365,9 +355,38 @@ export function calculateReport({ transactions = [], expenses = [] }) {
   };
 }
 
-function isDrinkCategory(cat) {
+export function isDrinkCategory(cat) {
   const s = String(cat || '').toLowerCase();
-  return s.includes('minum') || s.includes('kopi') || s.includes('teh') || s.includes('drink') || s.includes('beverage');
+  return (
+    s.includes('minum') ||
+    s.includes('kopi') ||
+    s.includes('teh') ||
+    s.includes('drink') ||
+    s.includes('beverage') ||
+    s.includes('coffee')
+  );
+}
+
+export function summarizeCategorySplit(transactions = []) {
+  let drinkRev = 0;
+  let drinkQty = 0;
+  let foodRev = 0;
+  let foodQty = 0;
+  for (const t of transactions) {
+    if (t.status === 'void') continue;
+    for (const it of t.items || []) {
+      const qty = Number(it.qty) || 0;
+      const rev = Number(it.lineTotal) || (Number(it.price) || 0) * qty;
+      if (isDrinkCategory(it.category)) {
+        drinkRev += rev;
+        drinkQty += qty;
+      } else {
+        foodRev += rev;
+        foodQty += qty;
+      }
+    }
+  }
+  return { drinkRev, drinkQty, foodRev, foodQty };
 }
 
 function toLocalDateKey(date) {

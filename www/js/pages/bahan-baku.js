@@ -16,7 +16,7 @@ import {
 } from '../inventory-modals.js';
 import { isAdmin } from '../auth.js';
 import { clear, el, formatRupiah } from '../utils.js';
-import { svgIcon, toast } from '../ui.js';
+import { createSelect, svgIcon, toast } from '../ui.js';
 
 const LOG_TYPE_META = {
   PENJUALAN: { label: 'Penjualan', cls: 'dash-pill dash-pill-info' },
@@ -151,7 +151,7 @@ export function mountBahanBaku(host, { initialTab = 'stock', initialStatus = 'AL
       type: 'search',
       class: 'input input-compact',
       value: stockQuery,
-      placeholder: 'Cari nama bahan atau kategori...',
+      placeholder: 'Cari bahan atau kategori...',
       'aria-label': 'Cari bahan baku',
       onInput: (e) => {
         stockQuery = e.target.value;
@@ -159,19 +159,17 @@ export function mountBahanBaku(host, { initialTab = 'stock', initialStatus = 'AL
       },
     });
 
-    const catSel = el(
-      'select',
-      {
-        class: 'select input-compact inv-cat-select',
-        'aria-label': 'Filter kategori bahan',
-        onChange: (e) => {
-          categoryFilter = e.target.value;
-          renderStockTable(summary);
-        },
+    const catSel = createSelect({
+      className: 'inv-cat-select',
+      triggerClass: 'input-compact',
+      ariaLabel: 'Filter kategori bahan',
+      options: [{ value: 'ALL', label: 'Semua Kategori' }, ...INGREDIENT_CATEGORIES],
+      value: categoryFilter,
+      onChange: (val) => {
+        categoryFilter = val;
+        renderStockTable(summary);
       },
-      el('option', { value: 'ALL', selected: categoryFilter === 'ALL' }, 'Semua Kategori'),
-      ...INGREDIENT_CATEGORIES.map((c) => el('option', { value: c, selected: categoryFilter === c }, c))
-    );
+    });
 
     const statusChips = el(
       'div',
@@ -457,7 +455,11 @@ export function mountBahanBaku(host, { initialTab = 'stock', initialStatus = 'AL
         statusPill = el('span', { class: 'dash-pill dash-pill-info' }, 'Belum ada resep');
       } else if (avail.status === 'out') {
         const names = avail.outIngredients.map((i) => i.name).join(', ');
-        statusPill = el('span', { class: 'dash-pill dash-pill-danger' }, `Habis: ${names}`);
+        const pillText =
+          avail.outIngredients.length > 1
+            ? `Habis · ${avail.outIngredients.length} bahan`
+            : `Habis: ${names}`;
+        statusPill = el('span', { class: 'dash-pill dash-pill-danger', title: `Habis: ${names}` }, pillText);
       } else if (avail.status === 'low') {
         statusPill = el('span', { class: 'dash-pill dash-pill-warning num' }, `Menipis · ~${avail.maxPortions} porsi`);
       } else {
@@ -495,7 +497,11 @@ export function mountBahanBaku(host, { initialTab = 'stock', initialStatus = 'AL
           el(
             'div',
             { class: 'inv-recipe-foot' },
-            el('span', { class: 'inv-cell-sub num' }, `${recipe.length} bahan · ${formatRupiah(p.price)}`),
+            el(
+              'span',
+              { class: 'inv-cell-sub num' },
+              `${recipe.length} bahan · ${Number(p.price) > 0 ? `Jual ${formatRupiah(p.price)}` : 'Harga belum diatur'}`
+            ),
             admin
               ? el(
                   'button',

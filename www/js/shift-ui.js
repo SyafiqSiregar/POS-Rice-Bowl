@@ -1,7 +1,8 @@
 // Shift Kasir workflow: Buka Shift (kas awal) & Tutup Shift (Blind Cash Count -> anti-kecurangan).
 
 import { closeShift, getOpenShift, openShift } from './db.js';
-import { getUser } from './auth.js';
+import { getUser, isAdmin } from './auth.js';
+import { downloadBackupJson } from './backup-utils.js';
 import { el, formatDateTime, formatRupiah, parseRupiah } from './utils.js';
 import { openModal, svgIcon, toast } from './ui.js';
 
@@ -151,6 +152,29 @@ export function showShiftRecapModal(shift) {
   ];
 
   const closeBtn = el('button', { type: 'button', class: 'btn btn-primary' }, 'Selesai');
+  const backupBtn = isAdmin()
+    ? el(
+        'button',
+        {
+          type: 'button',
+          class: 'btn btn-secondary',
+          onClick: async () => {
+            backupBtn.disabled = true;
+            try {
+              const res = await downloadBackupJson(getUser());
+              toast(`Backup tersimpan (${res.fileName}).`, 'success');
+            } catch (err) {
+              toast(err.message, 'error');
+            } finally {
+              backupBtn.disabled = false;
+            }
+          },
+        },
+        svgIcon('download', 'icon-sm'),
+        'Unduh Backup JSON'
+      )
+    : null;
+
   const { close } = openModal({
     title: 'Rekap Penutupan Shift',
     bodyNodes: [
@@ -163,8 +187,11 @@ export function showShiftRecapModal(shift) {
         )
       ),
       shift.notes ? el('p', { class: 'field-hint' }, `Catatan: ${shift.notes}`) : null,
+      isAdmin()
+        ? el('p', { class: 'field-hint' }, 'Tips: unduh backup JSON setelah tutup shift agar rekap hari ini aman di luar perangkat.')
+        : null,
     ].filter(Boolean),
-    footerNodes: [closeBtn],
+    footerNodes: [backupBtn, closeBtn].filter(Boolean),
   });
   closeBtn.addEventListener('click', () => close());
 }

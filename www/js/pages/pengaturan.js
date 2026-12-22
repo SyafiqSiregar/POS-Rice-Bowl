@@ -2,7 +2,6 @@
 
 import {
   createUserAccount,
-  exportBackup,
   getAll,
   getMeta,
   importBackup,
@@ -11,6 +10,8 @@ import {
   updateUserPassword,
 } from '../db.js';
 import { getUser, isAdmin } from '../auth.js';
+import { downloadBackupJson, getLastBackupAt } from '../backup-utils.js';
+import { getPendingSyncSummary, getSyncConfig, saveSyncConfig, syncNow } from '../sync.js';
 import {
   connectBluetoothPrinter,
   disconnectBluetoothPrinter,
@@ -18,13 +19,15 @@ import {
   isBluetoothSupported,
   printTestPage,
 } from '../printer.js';
-import { clear, el } from '../utils.js';
-import { createPasswordField, openModal, svgIcon, toast } from '../ui.js';
+import { clear, el, formatDateTime } from '../utils.js';
+import { createPasswordField, createSelect, openModal, svgIcon, toast } from '../ui.js';
 
 export function mountPengaturan(host, { onStoreUpdated = null } = {}) {
   const admin = isAdmin();
   let storeInfo = { name: 'UMAMI Rice Bowl', address: 'Jl. Utama No. 1', phone: '', ppnActive: true, stockEnabled: false, logo: '' };
   let users = [];
+  let syncConfig = { url: '', secret: '', lastSyncAt: '' };
+  let pendingSync = { total: 0, byStore: {} };
 
   const page = el('section', { class: 'page-scroll', 'aria-label': 'Pengaturan aplikasi' });
   clear(host);
@@ -38,7 +41,7 @@ export function mountPengaturan(host, { onStoreUpdated = null } = {}) {
           'div',
           { class: 'settings-grid' },
           el('div', { class: 'settings-col' }, buildStoreSection(), buildPrinterSection()),
-          el('div', { class: 'settings-col' }, buildUsersSection(), buildBackupSection())
+          el('div', { class: 'settings-col' }, buildUsersSection(), buildBackupSection(), buildSyncSection())
         )
       );
     } else {
@@ -294,6 +297,7 @@ export function mountPengaturan(host, { onStoreUpdated = null } = {}) {
   }
 
   function buildBackupSection() {
+    const lastBackup = getLastBackupAt();
     const exportBtn = el(
       'button',
       {
@@ -301,16 +305,9 @@ export function mountPengaturan(host, { onStoreUpdated = null } = {}) {
         class: 'btn btn-primary btn-sm',
         onClick: async () => {
           try {
-            const payload = await exportBackup(getUser());
-            const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-            a.href = url;
-            a.download = `backup-sumber-rezeki-${stamp}.json`;
-            a.click();
-            setTimeout(() => URL.revokeObjectURL(url), 1000);
-            toast('File backup JSON berhasil diunduh.', 'success');
+            const res = await downloadBackupJson(getUser());
+            toast(`File backup JSON berhasil diunduh (${res.fileName}).`, 'success');
+            render();
           } catch (err) {
             toast(err.message, 'error');
           }
@@ -343,9 +340,94 @@ export function mountPengaturan(host, { onStoreUpdated = null } = {}) {
     return el(
       'div',
       { class: 'report-card' },
-      el('div', { class: 'report-card-head' }, el('h3', null, 'Backup & Restore Data Lokal')),
-      el('p', { class: 'field-hint' }, 'Simpan salinan rutin seluruh produk, transaksi, shift, pengeluaran, dan audit log sebelum ganti HP atau reset perangkat.'),
+      el(
+        'div',
+        { class: 'report-card-head' },
+        el('h3', null, 'Backup & Restore Data Lokal'),
+        el('span', { class: `badge ${lastBackup ? 'badge-success' : 'badge-warning'}` }, lastBackup ? 'Sudah dibackup' : 'Belum ada backup')
+      ),
+      el(
+        'p',
+        { class: 'field-hint' },
+        lastBackup
+          ? `Backup terakhir: ${formatDateTime(lastBackup)}. Simpan salinan rutin sebelum ganti HP atau hapus data browser.`
+          : 'Simpan salinan rutin seluruh produk, transaksi, shift, pengeluaran, dan audit log sebelum ganti HP atau reset perangkat.'
+      ),
       el('div', { class: 'data-row-actions' }, exportBtn, importBtn, fileIn)
+    );
+  }
+
+  function buildSyncSection() {
+    const urlIn = el('input', {
+      type: 'url',
+      class: 'input',
+      value: syncConfig.url || '',
+      placeholder: 'https://script.google.com/macros/s/.../exec',
+      'aria-label': 'URL Web App Google Apps Script',
+    });
+    const { wrap: secretWrap, input: secretIn } = createPasswordField({
+      placeholder: 'Secret Token HMAC (opsional)',
+      autocomplete: 'off',
+    });
+    secretIn.value = syncConfig.secret || '';
+
+    const saveSyncBtn = el('button', { type: 'button', class: 'btn btn-secondary btn-sm' }, 'Simpan Config Sync');
+    const syncBtn = el(
+      'button',
+      { type: 'button', class: 'btn btn-primary btn-sm', disabled: !syncConfig.url },
+      svgIcon('upload', 'icon-sm'),
+      'Sync Sekarang'
+    );
+
+    saveSyncBtn.addEventListener('click', async () => {
+      saveSyncBtn.disabled = true;
+      try {
+        syncConfig = await saveSyncConfig({ url: urlIn.value, secret: secretIn.value }, getUser());
+        toast('Konfigurasi sinkronisasi tersimpan.', 'success');
+        render();
+      } catch (err) {
+        toast(err.message, 'error');
+      } finally {
+        saveSyncBtn.disabled = false;
+      }
+    });
+
+    syncBtn.addEventListener('click', async () => {
+      syncBtn.disabled = true;
+      try {
+        const res = await syncNow({ url: urlIn.value, secret: secretIn.value }, getUser());
+        await load();
+        toast(res.syncedCount ? `Sinkronisasi berhasil (${res.syncedCount} data).` : res.message, 'success');
+      } catch (err) {
+        toast(err.message, 'error');
+        syncBtn.disabled = false;
+      }
+    });
+
+    const configured = Boolean(syncConfig.url);
+    return el(
+      'div',
+      { class: 'report-card' },
+      el(
+        'div',
+        { class: 'report-card-head' },
+        el('h3', null, 'Sinkronisasi Cloud (Google Sheets)'),
+        el(
+          'span',
+          { class: `badge ${pendingSync.total > 0 ? 'badge-warning' : 'badge-success'} num` },
+          `${pendingSync.total} antrean`
+        )
+      ),
+      el(
+        'p',
+        { class: 'field-hint' },
+        configured
+          ? `Terhubung ke Apps Script${syncConfig.lastSyncAt ? ` · Sync terakhir ${formatDateTime(syncConfig.lastSyncAt)}` : ''}.`
+          : 'Opsional: isi URL Web App Apps Script (lihat apps-script/Code.gs) agar data kasir tersinkron ke Google Sheets Owner.'
+      ),
+      el('div', { class: 'field' }, el('label', { class: 'field-label' }, 'URL Web App Apps Script'), urlIn),
+      el('div', { class: 'field' }, el('label', { class: 'field-label' }, 'Secret Token HMAC'), secretWrap),
+      el('div', { class: 'data-row-actions' }, saveSyncBtn, syncBtn)
     );
   }
 
@@ -406,12 +488,14 @@ export function mountPengaturan(host, { onStoreUpdated = null } = {}) {
   function openAddUserModal() {
     const nameIn = el('input', { type: 'text', class: 'input', placeholder: 'Contoh: Budi Santoso' });
     const unameIn = el('input', { type: 'text', class: 'input', autocapitalize: 'none', spellcheck: 'false', placeholder: 'Contoh: budi' });
-    const roleSel = el(
-      'select',
-      { class: 'select' },
-      el('option', { value: 'kasir' }, 'Kasir'),
-      el('option', { value: 'admin' }, 'Admin / Pemilik')
-    );
+    const roleSel = createSelect({
+      ariaLabel: 'Peran akun',
+      options: [
+        { value: 'kasir', label: 'Kasir' },
+        { value: 'admin', label: 'Admin / Pemilik' },
+      ],
+      value: 'kasir',
+    });
     const { wrap: passWrap, input: passIn } = createPasswordField({
       placeholder: 'Minimal 6 karakter',
       autocomplete: 'new-password',
@@ -541,7 +625,13 @@ export function mountPengaturan(host, { onStoreUpdated = null } = {}) {
   async function load() {
     const meta = await getMeta('store');
     if (meta?.name) storeInfo = meta;
-    if (admin) users = await getAll('users');
+    if (admin) {
+      [users, syncConfig, pendingSync] = await Promise.all([
+        getAll('users'),
+        getSyncConfig(),
+        getPendingSyncSummary(),
+      ]);
+    }
     render();
   }
   load();

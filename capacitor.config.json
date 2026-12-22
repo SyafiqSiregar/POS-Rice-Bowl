@@ -1,6 +1,6 @@
 {
   "appId": "com.sumberrezeki.kasir",
-  "appName": "Kasir Sumber Rezeki",
+  "appName": "UMAMI Rice Bowl POS",
   "webDir": "www",
   "server": {
     "androidScheme": "https"

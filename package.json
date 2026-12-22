@@ -2,12 +2,12 @@
   "name": "kasir-sumber-rezeki",
   "version": "1.0.0",
   "private": true,
-  "description": "Aplikasi POS offline-first Toko Sumber Rezeki (Capacitor Android + Vanilla JS)",
+  "description": "Aplikasi POS offline-first UMAMI Rice Bowl (Capacitor Android + Vanilla JS)",
   "type": "module",
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "build": "node -e \"console.log('Static build ready in www/')\"",
-    "test": "node test/core.test.mjs",
+    "test": "node test/core.test.mjs && node test/db.test.mjs",
     "cap:sync": "npx cap sync android",
     "cap:open": "npx cap open android"
   },
@@ -17,6 +17,7 @@
     "@capacitor/core": "^7.0.0"
   },
   "devDependencies": {
-    "@capacitor/cli": "^7.0.0"
+    "@capacitor/cli": "^7.0.0",
+    "fake-indexeddb": "^6.2.9"
   }
 }

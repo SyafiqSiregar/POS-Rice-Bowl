@@ -23,7 +23,7 @@ import {
 } from './inventory.js';
 import { getUser, isAdmin } from './auth.js';
 import { clear, el, formatRupiah } from './utils.js';
-import { openModal, svgIcon, toast } from './ui.js';
+import { createSelect, openModal, svgIcon, toast } from './ui.js';
 
 // Modal 1: Restok Bahan Baku (Kasir & Admin)
 export function openRestockModal(rawIng, { onSaved = null } = {}) {
@@ -128,11 +128,11 @@ export function openWasteOpnameModal(rawIng, { onSaved = null } = {}) {
     class: 'input num',
     placeholder: `Masukkan jumlah (${ing.unit})`,
   });
-  const reasonSel = el(
-    'select',
-    { class: 'select', 'aria-label': 'Alasan waste atau opname' },
-    ...WASTE_REASONS.map((r) => el('option', { value: r }, r))
-  );
+  const reasonSel = createSelect({
+    ariaLabel: 'Alasan waste atau opname',
+    options: WASTE_REASONS,
+    value: WASTE_REASONS[0],
+  });
   const noteIn = el('input', {
     type: 'text',
     class: 'input',
@@ -231,16 +231,19 @@ export function openIngredientFormModal(existingRaw, { onSaved = null } = {}) {
     value: existing?.name || '',
     placeholder: 'Contoh: Beras Pandan Wangi / Ayam Fillet / Paper Bowl',
   });
-  const catSel = el(
-    'select',
-    { class: 'select' },
-    ...INGREDIENT_CATEGORIES.map((c) => el('option', { value: c, selected: (existing?.category || INGREDIENT_CATEGORIES[0]) === c }, c))
-  );
-  const unitSel = el(
-    'select',
-    { class: 'select' },
-    ...INGREDIENT_UNITS.map((u) => el('option', { value: u, selected: (existing?.unit || 'g') === u }, u))
-  );
+  const catSel = createSelect({
+    ariaLabel: 'Kategori bahan baku',
+    options: INGREDIENT_CATEGORIES,
+    value: existing?.category || INGREDIENT_CATEGORIES[0],
+  });
+  const unitSel = createSelect({
+    ariaLabel: 'Satuan bahan baku',
+    options: INGREDIENT_UNITS.map((u) => ({
+      value: u,
+      label: u === 'g' ? 'g (Gram)' : u === 'ml' ? 'ml (Mililiter)' : 'pcs (Pcs / Buah)',
+    })),
+    value: existing?.unit || 'g',
+  });
   const stockIn = el('input', {
     type: 'number',
     min: '0',
@@ -453,21 +456,19 @@ export function openRecipeEditorModal(product, ingredients = [], { onSaved = nul
 
     rows.forEach((row, idx) => {
       const selIng = ingMap.get(row.ingredientId);
-      const sel = el(
-        'select',
-        {
-          class: 'select',
-          'aria-label': 'Pilih bahan baku',
-          onChange: (e) => {
-            row.ingredientId = e.target.value;
-            renderRows();
-          },
+      const sel = createSelect({
+        ariaLabel: 'Pilih bahan baku',
+        searchable: activeIngs.length >= 4,
+        options: [
+          { value: '', label: 'Pilih bahan baku...' },
+          ...activeIngs.map((ing) => ({ value: ing.id, label: `${ing.name} (${ing.unit})` })),
+        ],
+        value: row.ingredientId || '',
+        onChange: (val) => {
+          row.ingredientId = val;
+          renderRows();
         },
-        el('option', { value: '' }, 'Pilih bahan baku...'),
-        ...activeIngs.map((ing) =>
-          el('option', { value: ing.id, selected: ing.id === row.ingredientId }, `${ing.name} (${ing.unit})`)
-        )
-      );
+      });
 
       const qtyIn = el('input', {
         type: 'number',

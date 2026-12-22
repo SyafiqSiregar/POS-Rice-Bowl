@@ -3,7 +3,7 @@
 import { addExpense, deleteExpense, getActiveExpenses, getMeta, getOpenShift, logAudit } from '../db.js';
 import { getUser, isAdmin } from '../auth.js';
 import { clear, el, formatDateTime, formatRupiah, parseRupiah } from '../utils.js';
-import { openModal, svgIcon, toast } from '../ui.js';
+import { createSelect, openModal, svgIcon, toast } from '../ui.js';
 import { downloadExpenseExcel, exportExpensePdf } from '../report-export.js';
 
 const EXPENSE_CATEGORIES = ['Belanja Bahan', 'Kemasan / Plastik', 'Listrik & Air', 'Gaji / Upah', 'Operasional', 'Lainnya'];
@@ -201,13 +201,19 @@ export function mountPengeluaran(host) {
     let amount = 0;
 
     const titleIn = el('input', { type: 'text', class: 'input', placeholder: 'Contoh: Beli es batu & plastik' });
-    const catSel = el('select', { class: 'select' }, ...EXPENSE_CATEGORIES.map((c) => el('option', { value: c }, c)));
-    const sourceSel = el(
-      'select',
-      { class: 'select' },
-      el('option', { value: 'Kas Laci' }, 'Kas Laci (potong kas shift)'),
-      el('option', { value: 'Non-Tunai' }, 'Non-Tunai / Bank')
-    );
+    const catSel = createSelect({
+      ariaLabel: 'Kategori pengeluaran',
+      options: EXPENSE_CATEGORIES,
+      value: EXPENSE_CATEGORIES[0],
+    });
+    const sourceSel = createSelect({
+      ariaLabel: 'Sumber kas pengeluaran',
+      options: [
+        { value: 'Kas Laci', label: 'Kas Laci (potong kas shift)' },
+        { value: 'Non-Tunai', label: 'Non-Tunai / Bank' },
+      ],
+      value: 'Kas Laci',
+    });
     const amtIn = el('input', { type: 'text', inputmode: 'numeric', class: 'input num', placeholder: 'Rp 0' });
     amtIn.addEventListener('input', () => {
       amount = parseRupiah(amtIn.value);

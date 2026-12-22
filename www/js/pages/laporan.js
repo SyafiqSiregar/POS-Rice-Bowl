@@ -1,7 +1,7 @@
 // Halaman Laporan (khusus Admin): Omzet, Laba Kotor/Bersih, grafik SVG 100% offline, top produk, dan rekap selisih shift.
 
 import { getActiveExpenses, getMeta, getShifts, getTransactions, logAudit } from '../db.js';
-import { calculateReport } from '../calc.js';
+import { calculateReport, summarizeCategorySplit } from '../calc.js';
 import { getUser, isAdmin } from '../auth.js';
 import { clear, el, formatDateTime, formatRupiah } from '../utils.js';
 import { svgIcon, toast } from '../ui.js';
@@ -42,33 +42,6 @@ function buildDailySvgChart(dailySales) {
       ariaLabel: 'Grafik omzet penjualan harian',
     })
   );
-}
-
-function isDrinkCategory(cat) {
-  const c = String(cat || '').toLowerCase();
-  return c.includes('minum') || c.includes('kopi') || c.includes('teh') || c.includes('drink') || c.includes('coffee');
-}
-
-function summarizeCategorySplit(transactions = []) {
-  let drinkRev = 0;
-  let drinkQty = 0;
-  let foodRev = 0;
-  let foodQty = 0;
-  for (const t of transactions) {
-    if (t.status === 'void') continue;
-    for (const it of t.items || []) {
-      const qty = Number(it.qty) || 0;
-      const rev = Number(it.lineTotal) || (Number(it.price) || 0) * qty;
-      if (isDrinkCategory(it.category)) {
-        drinkRev += rev;
-        drinkQty += qty;
-      } else {
-        foodRev += rev;
-        foodQty += qty;
-      }
-    }
-  }
-  return { drinkRev, drinkQty, foodRev, foodQty };
 }
 
 function formatSummaryPeriodLabel(period) {

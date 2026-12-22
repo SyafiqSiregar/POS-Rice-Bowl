@@ -5,6 +5,7 @@
 
 import { clear, el, formatDateTime, formatRupiah } from './utils.js';
 import { openModal, svgIcon } from './ui.js';
+import { summarizeCategorySplit } from './calc.js';
 
 const PERIOD_LABELS = {
   today: 'Hari Ini',
@@ -47,31 +48,9 @@ function formatActorLabel(actorName = 'Admin', actorRole = '') {
   return roleTag ? `${actorName} (${roleTag})` : actorName;
 }
 
-function isDrinkCategory(cat) {
-  const c = String(cat || '').toLowerCase();
-  return c.includes('minum') || c.includes('kopi') || c.includes('teh') || c.includes('drink') || c.includes('coffee');
-}
-
 function summarizeSalesBreakdown(transactions = [], report = {}) {
   const completed = transactions.filter((t) => t.status !== 'void');
-  let drinkRev = 0;
-  let drinkQty = 0;
-  let foodRev = 0;
-  let foodQty = 0;
-
-  for (const t of completed) {
-    for (const item of t.items || []) {
-      const qty = Number(item.qty) || 0;
-      const line = Number(item.lineTotal) || (Number(item.price) || 0) * qty;
-      if (isDrinkCategory(item.category)) {
-        drinkRev += line;
-        drinkQty += qty;
-      } else {
-        foodRev += line;
-        foodQty += qty;
-      }
-    }
-  }
+  const { drinkRev, drinkQty, foodRev, foodQty } = summarizeCategorySplit(completed);
 
   const txCount = report.txCount ?? completed.length;
   const grossSales = report.grossSales ?? completed.reduce((s, t) => s + (t.total_amount || 0), 0);

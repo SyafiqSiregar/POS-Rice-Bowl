@@ -3,6 +3,7 @@
 import { getActiveIngredients, getActiveProducts, getMeta, getOpenShift, initDB } from './db.js';
 import { getStockHealthSummary } from './inventory.js';
 import { getUser, initIdleMonitor, isAdmin, loginWithPassword, logout } from './auth.js';
+import { clearCartState } from './cart-store.js';
 import { clear, el, formatClockWIB, formatLongDateID } from './utils.js';
 import { createPasswordField, openModal, svgIcon, toast } from './ui.js';
 import { mountDashboard } from './pages/dashboard.js';
@@ -67,7 +68,7 @@ function applyTheme(theme) {
   document.documentElement.setAttribute('data-theme', theme);
   localStorage.setItem('pos_theme', theme);
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', theme === 'dark' ? '#16110F' : '#231A16');
+  if (meta) meta.setAttribute('content', theme === 'dark' ? '#0D0F13' : '#231A16');
 }
 
 function toggleTheme() {
@@ -672,7 +673,18 @@ function setupAndroidBackButton() {
   });
 }
 
+function registerOfflineServiceWorker() {
+  const isNative = Boolean(globalThis.Capacitor?.isNativePlatform?.());
+  if (isNative || !('serviceWorker' in navigator)) return;
+  const proto = globalThis.location?.protocol;
+  if (proto !== 'https:' && globalThis.location?.hostname !== '127.0.0.1' && globalThis.location?.hostname !== 'localhost') return;
+  navigator.serviceWorker.register('./sw.js').catch(() => {
+    // Ignore transient SW registration errors so POS boot never blocks
+  });
+}
+
 async function boot() {
+  registerOfflineServiceWorker();
   const savedTheme = localStorage.getItem('pos_theme') || 'light';
   applyTheme(savedTheme);
 
@@ -687,6 +699,7 @@ async function boot() {
   }
 
   initIdleMonitor((reason) => {
+    clearCartState(true);
     if (activeController?.destroy) activeController.destroy();
     activeController = null;
     renderLogin(reason === 'idle' ? 'Sesi dikunci otomatis karena tidak aktif.' : '');
