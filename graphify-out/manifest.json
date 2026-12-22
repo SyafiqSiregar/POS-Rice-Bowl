@@ -1,0 +1,242 @@
+{
+  "android/app/build.gradle": {
+    "mtime": 1797776774.3724444,
+    "seen": 1797777031.8923466,
+    "ast_hash": "344ed4ef50ec9c80a4bce4cacd5ad171",
+    "semantic_hash": "344ed4ef50ec9c80a4bce4cacd5ad171"
+  },
+  "android/app/capacitor.build.gradle": {
+    "mtime": 1797776774.3734457,
+    "seen": 1797777031.8923526,
+    "ast_hash": "737acd19427c4df4fae07608fe59e0e3",
+    "semantic_hash": "737acd19427c4df4fae07608fe59e0e3"
+  },
+  "android/app/src/androidTest/java/com/getcapacitor/myapp/ExampleInstrumentedTest.java": {
+    "mtime": 1797776774.3788512,
+    "seen": 1797777031.892355,
+    "ast_hash": "c777a4127ae7213f7da22c4105bdfeab",
+    "semantic_hash": "c777a4127ae7213f7da22c4105bdfeab"
+  },
+  "android/app/src/main/java/com/sumberrezeki/kasir/MainActivity.java": {
+    "mtime": 1797776774.3828595,
+    "seen": 1797777031.8923566,
+    "ast_hash": "9d2d833b9b88bce69510bc516beb08f5",
+    "semantic_hash": "9d2d833b9b88bce69510bc516beb08f5"
+  },
+  "android/app/src/test/java/com/getcapacitor/myapp/ExampleUnitTest.java": {
+    "mtime": 1797776774.4246342,
+    "seen": 1797777031.8923578,
+    "ast_hash": "3f8a2768101e4de10f606ea4516fd339",
+    "semantic_hash": "3f8a2768101e4de10f606ea4516fd339"
+  },
+  "android/build.gradle": {
+    "mtime": 1797776774.425627,
+    "seen": 1797777031.8923593,
+    "ast_hash": "8792aee1a19a1995c21a686f1b67f5a8",
+    "semantic_hash": "8792aee1a19a1995c21a686f1b67f5a8"
+  },
+  "android/capacitor.settings.gradle": {
+    "mtime": 1797776774.426134,
+    "seen": 1797777031.8923604,
+    "ast_hash": "8e2d2120a7f79d6f4af804d994d42629",
+    "semantic_hash": "8e2d2120a7f79d6f4af804d994d42629"
+  },
+  "android/gradlew": {
+    "mtime": 1797776774.4311397,
+    "seen": 1797777031.8923614,
+    "ast_hash": "acf9007174811a6ebb9c43febccbcf37",
+    "semantic_hash": "acf9007174811a6ebb9c43febccbcf37"
+  },
+  "android/settings.gradle": {
+    "mtime": 1797776774.4321396,
+    "seen": 1797777031.8923626,
+    "ast_hash": "c609df618dbeec637255380c9f707ccf",
+    "semantic_hash": "c609df618dbeec637255380c9f707ccf"
+  },
+  "android/variables.gradle": {
+    "mtime": 1797776774.4334915,
+    "seen": 1797777031.8923638,
+    "ast_hash": "afd9ab33acb5fc6a59a977b76b274297",
+    "semantic_hash": "afd9ab33acb5fc6a59a977b76b274297"
+  },
+  "capacitor.config.json": {
+    "mtime": 1797776774.4334915,
+    "seen": 1797777031.8923647,
+    "ast_hash": "7659283587736af78025168e1f19d545",
+    "semantic_hash": "7659283587736af78025168e1f19d545"
+  },
+  "package.json": {
+    "mtime": 1797776774.4372401,
+    "seen": 1797777031.8923662,
+    "ast_hash": "7110051b43358397c3cb36a31327b9d7",
+    "semantic_hash": "7110051b43358397c3cb36a31327b9d7"
+  },
+  "scripts/dev.mjs": {
+    "mtime": 1797776774.438316,
+    "seen": 1797777031.8923671,
+    "ast_hash": "d63c6140fb51fa85856e5a632949ba98",
+    "semantic_hash": "d63c6140fb51fa85856e5a632949ba98"
+  },
+  "test/core.test.mjs": {
+    "mtime": 1797776774.4393218,
+    "seen": 1797777031.892368,
+    "ast_hash": "ff5aaa155e595308e13e7de8dd6953f2",
+    "semantic_hash": "ff5aaa155e595308e13e7de8dd6953f2"
+  },
+  "vercel.json": {
+    "mtime": 1797776774.4403205,
+    "seen": 1797777031.8923695,
+    "ast_hash": "1b98f07083552b397bdc6cec4c1a4738",
+    "semantic_hash": "1b98f07083552b397bdc6cec4c1a4738"
+  },
+  "www/css/base.css": {
+    "mtime": 1797776774.4413435,
+    "seen": 1797777031.8923702,
+    "ast_hash": "71f082aeb3866310de2bd48cbd90f48a",
+    "semantic_hash": "71f082aeb3866310de2bd48cbd90f48a"
+  },
+  "www/css/layout.css": {
+    "mtime": 1797776774.4423492,
+    "seen": 1797777031.8923712,
+    "ast_hash": "8692a7fdca820e5de4c90848e8e013df",
+    "semantic_hash": "8692a7fdca820e5de4c90848e8e013df"
+  },
+  "www/css/pages.css": {
+    "mtime": 1797776774.4433494,
+    "seen": 1797777031.8923724,
+    "ast_hash": "427b05cf61d4b2705a80e3a9e0ab16ae",
+    "semantic_hash": "427b05cf61d4b2705a80e3a9e0ab16ae"
+  },
+  "www/css/receipt.css": {
+    "mtime": 1797776774.4433494,
+    "seen": 1797777031.8923736,
+    "ast_hash": "f05e0273c68d8c6322fed94b84532137",
+    "semantic_hash": "f05e0273c68d8c6322fed94b84532137"
+  },
+  "www/css/tokens.css": {
+    "mtime": 1797776774.4453852,
+    "seen": 1797777031.8923745,
+    "ast_hash": "07fcd9955cce217f605b20e06b338854",
+    "semantic_hash": "07fcd9955cce217f605b20e06b338854"
+  },
+  "www/js/app.js": {
+    "mtime": 1797776774.4478998,
+    "seen": 1797777031.8923755,
+    "ast_hash": "e722c247546b3f2b421f2d37394ee170",
+    "semantic_hash": "e722c247546b3f2b421f2d37394ee170"
+  },
+  "www/js/auth.js": {
+    "mtime": 1797776774.4489052,
+    "seen": 1797777031.8923767,
+    "ast_hash": "1f6b7dec176f7c1db02c67a6125dff35",
+    "semantic_hash": "1f6b7dec176f7c1db02c67a6125dff35"
+  },
+  "www/js/calc.js": {
+    "mtime": 1797776774.4489052,
+    "seen": 1797777031.892378,
+    "ast_hash": "50f93db2160852c311f5930ca1ff465d",
+    "semantic_hash": "50f93db2160852c311f5930ca1ff465d"
+  },
+  "www/js/db.js": {
+    "mtime": 1797776774.4507287,
+    "seen": 1797777031.8923793,
+    "ast_hash": "df4df30b0b360673dacc5a2e2cb4f2a2",
+    "semantic_hash": "df4df30b0b360673dacc5a2e2cb4f2a2"
+  },
+  "www/js/pages/kasir.js": {
+    "mtime": 1797776774.4523382,
+    "seen": 1797777031.8923805,
+    "ast_hash": "16a54a006a98bc3a6f10ab4b44b51f1e",
+    "semantic_hash": "16a54a006a98bc3a6f10ab4b44b51f1e"
+  },
+  "www/js/pages/laporan.js": {
+    "mtime": 1797776774.4534464,
+    "seen": 1797777031.8923812,
+    "ast_hash": "71fac0a677510070a468ddd7c6f0e0c0",
+    "semantic_hash": "71fac0a677510070a468ddd7c6f0e0c0"
+  },
+  "www/js/pages/pengaturan.js": {
+    "mtime": 1797776774.4539785,
+    "seen": 1797777031.8923826,
+    "ast_hash": "c7815e67467bb2df508acea5e11cf1df",
+    "semantic_hash": "c7815e67467bb2df508acea5e11cf1df"
+  },
+  "www/js/pages/pengeluaran.js": {
+    "mtime": 1797776774.455048,
+    "seen": 1797777031.8923838,
+    "ast_hash": "499f0de014eaab646506b4de815cd65a",
+    "semantic_hash": "499f0de014eaab646506b4de815cd65a"
+  },
+  "www/js/pages/riwayat.js": {
+    "mtime": 1797776774.4571748,
+    "seen": 1797777031.8923848,
+    "ast_hash": "17494235fce79b7bee57f5d4cbabc9de",
+    "semantic_hash": "17494235fce79b7bee57f5d4cbabc9de"
+  },
+  "www/js/pages/stok.js": {
+    "mtime": 1797776774.4577153,
+    "seen": 1797777031.8923857,
+    "ast_hash": "2e665410384d696a12e015323013b32f",
+    "semantic_hash": "2e665410384d696a12e015323013b32f"
+  },
+  "www/js/printer.js": {
+    "mtime": 1797776774.458796,
+    "seen": 1797777031.8923867,
+    "ast_hash": "efe48fc88df8ac60e06f0147a270f541",
+    "semantic_hash": "efe48fc88df8ac60e06f0147a270f541"
+  },
+  "www/js/receipt.js": {
+    "mtime": 1797776774.4598782,
+    "seen": 1797777031.8923876,
+    "ast_hash": "c5b063ec59824eee6c060c3e157ec5cf",
+    "semantic_hash": "c5b063ec59824eee6c060c3e157ec5cf"
+  },
+  "www/js/report-export.js": {
+    "mtime": 1797776774.4609666,
+    "seen": 1797777031.8923886,
+    "ast_hash": "7002ce6895300946713ac3a29dd32154",
+    "semantic_hash": "7002ce6895300946713ac3a29dd32154"
+  },
+  "www/js/shift-ui.js": {
+    "mtime": 1797776774.4609666,
+    "seen": 1797777031.8923895,
+    "ast_hash": "8d30a4d6ec7fb0fa110a1df6e0232f22",
+    "semantic_hash": "8d30a4d6ec7fb0fa110a1df6e0232f22"
+  },
+  "www/js/ui.js": {
+    "mtime": 1797776774.4624934,
+    "seen": 1797777031.892391,
+    "ast_hash": "9c89a5f8a2b92804d9e586bac278fc7c",
+    "semantic_hash": "9c89a5f8a2b92804d9e586bac278fc7c"
+  },
+  "www/js/utils.js": {
+    "mtime": 1797776774.4624934,
+    "seen": 1797777031.892392,
+    "ast_hash": "0a5cee171b15bceb54cf59a6d97ce7a1",
+    "semantic_hash": "0a5cee171b15bceb54cf59a6d97ce7a1"
+  },
+  "Index.html": {
+    "mtime": 1797776774.369444,
+    "seen": 1797777031.8923929,
+    "ast_hash": "4edac0194d9b2ff6d0d8e146e3b09f24",
+    "semantic_hash": "4edac0194d9b2ff6d0d8e146e3b09f24"
+  },
+  "docs/ROADMAP-FASE3.md": {
+    "mtime": 1797776774.4345167,
+    "seen": 1797777031.8923943,
+    "ast_hash": "a863a4df9f7ecc0ef13cfbaa601c811d",
+    "semantic_hash": "a863a4df9f7ecc0ef13cfbaa601c811d"
+  },
+  "www/index.html": {
+    "mtime": 1797776774.4469008,
+    "seen": 1797777031.8923953,
+    "ast_hash": "c67cb9ee3c40c81bd92911f4bac65963",
+    "semantic_hash": "c67cb9ee3c40c81bd92911f4bac65963"
+  },
+  "www/favicon.svg": {
+    "mtime": 1797776774.4458919,
+    "seen": 1797777031.8923962,
+    "ast_hash": "4830858ee7201654bf08cc0efcacd60b",
+    "semantic_hash": "4830858ee7201654bf08cc0efcacd60b"
+  }
+}

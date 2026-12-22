@@ -1,7 +1,7 @@
-// Session management, PBKDF2 PIN auth, RBAC guards, lockout throttling, and idle auto-lock.
+// Session management, PBKDF2 password auth, RBAC guards, lockout throttling, and idle auto-lock.
 
 import { getAll, logAudit } from './db.js';
-import { verifyPinHash } from './utils.js';
+import { verifyPasswordHash } from './utils.js';
 
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCKOUT_MS = 30_000;
@@ -12,6 +12,13 @@ let failedAttempts = 0;
 let lockedUntil = 0;
 let idleTimer = null;
 let onLockCallback = null;
+
+function getCredentialPair(user) {
+  return {
+    salt: user?.password_salt || user?.pin_salt || '',
+    hash: user?.password_hash || user?.pin_hash || '',
+  };
+}
 
 export function getUser() {
   return currentUser;
@@ -31,22 +38,29 @@ export async function getActiveUsers() {
   return users.filter((u) => u.active !== false);
 }
 
-export async function loginWithPin(username, pin) {
+export async function loginWithPassword(username, password) {
   const rem = getLockoutRemainingSec();
   if (rem > 0) {
     throw new Error(`Terlalu banyak percobaan salah. Coba lagi dalam ${rem} detik.`);
   }
 
+  const cleanUsername = String(username || '').trim().toLowerCase();
+  const rawPassword = String(password ?? '');
+  if (!cleanUsername || !rawPassword) {
+    throw new Error('Username dan password wajib diisi.');
+  }
+
   const users = await getActiveUsers();
-  const user = users.find((u) => u.username === username);
-  const ok = user ? await verifyPinHash(pin, user.pin_salt, user.pin_hash) : false;
+  const user = users.find((u) => String(u.username || '').toLowerCase() === cleanUsername);
+  const cred = getCredentialPair(user);
+  const ok = user && cred.salt && cred.hash ? await verifyPasswordHash(rawPassword, cred.salt, cred.hash) : false;
 
   if (!ok) {
     failedAttempts += 1;
     await logAudit({
       action: 'LOGIN_FAILED',
       actor: user ? { id: user.id, name: user.name, role: user.role } : null,
-      detail: `PIN salah untuk akun "${username}" (percobaan ke-${failedAttempts})`,
+      detail: `Login gagal untuk username "${cleanUsername}" (percobaan ke-${failedAttempts})`,
     });
     if (failedAttempts >= MAX_FAILED_ATTEMPTS) {
       lockedUntil = Date.now() + LOCKOUT_MS;
@@ -54,11 +68,11 @@ export async function loginWithPin(username, pin) {
       await logAudit({
         action: 'LOGIN_LOCKED',
         actor: null,
-        detail: `Login dikunci 30 detik karena gagal berulang (${username})`,
+        detail: `Login dikunci 30 detik karena gagal berulang (${cleanUsername})`,
       });
-      throw new Error('PIN salah 5x. Akses dikunci 30 detik.');
+      throw new Error('Percobaan login salah 5x. Akses dikunci 30 detik.');
     }
-    throw new Error('PIN salah. Periksa kembali PIN Anda.');
+    throw new Error('Username atau password salah.');
   }
 
   failedAttempts = 0;
@@ -73,28 +87,30 @@ export async function loginWithPin(username, pin) {
   return currentUser;
 }
 
-export async function verifyAdminPin(pin) {
+export async function verifyAdminPassword(password) {
   const rem = getLockoutRemainingSec();
   if (rem > 0) {
-    throw new Error(`Akses PIN terkunci ${rem} detik.`);
+    throw new Error(`Verifikasi Admin terkunci ${rem} detik.`);
   }
+  const rawPassword = String(password ?? '');
   const admins = (await getActiveUsers()).filter((u) => u.role === 'admin');
   for (const admin of admins) {
-    if (await verifyPinHash(pin, admin.pin_salt, admin.pin_hash)) {
+    const cred = getCredentialPair(admin);
+    if (cred.salt && cred.hash && (await verifyPasswordHash(rawPassword, cred.salt, cred.hash))) {
       failedAttempts = 0;
       return { id: admin.id, username: admin.username, name: admin.name, role: admin.role };
     }
   }
   failedAttempts += 1;
   await logAudit({
-    action: 'ADMIN_PIN_FAILED',
+    action: 'ADMIN_AUTH_FAILED',
     actor: currentUser,
-    detail: `Gagal verifikasi PIN Admin (percobaan ke-${failedAttempts})`,
+    detail: `Gagal verifikasi Password Admin (percobaan ke-${failedAttempts})`,
   });
   if (failedAttempts >= MAX_FAILED_ATTEMPTS) {
     lockedUntil = Date.now() + LOCKOUT_MS;
     failedAttempts = 0;
-    throw new Error('PIN Admin salah 5x. Dikunci 30 detik.');
+    throw new Error('Password Admin salah 5x. Dikunci 30 detik.');
   }
   return null;
 }

@@ -1,7 +1,7 @@
-// Shared UI helpers: consistent 2px SVG icon set, toast stack, native <dialog> modals, Admin PIN prompt.
+// Shared UI helpers: consistent 2px SVG icon set, toast stack, native <dialog> modals, password field, Admin Password prompt.
 
 import { el } from './utils.js';
-import { verifyAdminPin } from './auth.js';
+import { verifyAdminPassword } from './auth.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -174,6 +174,57 @@ const ICON_PATHS = {
     ['line', { x1: 4, y1: 12, x2: 20, y2: 12 }],
     ['line', { x1: 4, y1: 17, x2: 20, y2: 17 }],
   ],
+  dashboard: [
+    ['rect', { x: 3, y: 3, width: 7, height: 7, rx: 1.5 }],
+    ['rect', { x: 14, y: 3, width: 7, height: 7, rx: 1.5 }],
+    ['rect', { x: 3, y: 14, width: 7, height: 7, rx: 1.5 }],
+    ['rect', { x: 14, y: 14, width: 7, height: 7, rx: 1.5 }],
+  ],
+  trendUp: [
+    ['polyline', { points: '23 6 13.5 15.5 8.5 10.5 1 18' }],
+    ['polyline', { points: '17 6 23 6 23 12' }],
+  ],
+  pieChart: [
+    ['path', { d: 'M21.21 15.89A10 10 0 1 1 8 2.83' }],
+    ['path', { d: 'M22 12A10 10 0 0 0 12 2v10z' }],
+  ],
+  layers: [
+    ['polygon', { points: '12 2 2 7 12 12 22 7 12 2' }],
+    ['polyline', { points: '2 17 12 22 22 17' }],
+    ['polyline', { points: '2 12 12 17 22 12' }],
+  ],
+  calendar: [
+    ['rect', { x: 3, y: 4, width: 18, height: 18, rx: 2 }],
+    ['line', { x1: 16, y1: 2, x2: 16, y2: 6 }],
+    ['line', { x1: 8, y1: 2, x2: 8, y2: 6 }],
+    ['line', { x1: 3, y1: 10, x2: 21, y2: 10 }],
+  ],
+  pulse: [
+    ['polyline', { points: '22 12 18 12 15 21 9 3 6 12 2 12' }],
+  ],
+  dollar: [
+    ['line', { x1: 12, y1: 2, x2: 12, y2: 22 }],
+    ['path', { d: 'M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6' }],
+  ],
+  backspace: [
+    ['path', { d: 'M21 4H8l-7 8 7 8h13a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2z' }],
+    ['line', { x1: 18, y1: 9, x2: 12, y2: 15 }],
+    ['line', { x1: 12, y1: 9, x2: 18, y2: 15 }],
+  ],
+  user: [
+    ['path', { d: 'M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2' }],
+    ['circle', { cx: 12, cy: 7, r: 4 }],
+  ],
+  eye: [
+    ['path', { d: 'M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z' }],
+    ['circle', { cx: 12, cy: 12, r: 3 }],
+  ],
+  eyeOff: [
+    ['path', { d: 'M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94' }],
+    ['path', { d: 'M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19' }],
+    ['path', { d: 'M14.12 14.12a3 3 0 1 1-4.24-4.24' }],
+    ['line', { x1: 1, y1: 1, x2: 23, y2: 23 }],
+  ],
 };
 
 export function svgIcon(name, sizeClass = '') {
@@ -247,16 +298,59 @@ export function openModal({ title, bodyNodes = [], footerNodes = [], onClose = n
   return { dlg, close };
 }
 
-// Reusable Admin PIN approval dialog (used for big discounts & voids).
-export function requestAdminApproval({ title = 'Persetujuan PIN Admin', subtitle = '', requireReason = false }) {
+// Reusable password input with accessible show/hide toggle and optional leading icon.
+export function createPasswordField({
+  id = null,
+  placeholder = 'Masukkan password',
+  autocomplete = 'current-password',
+  leadingIcon = null,
+  ariaLabel = null,
+} = {}) {
+  let visible = false;
+  const input = el('input', {
+    id,
+    type: 'password',
+    autocomplete,
+    class: 'input',
+    placeholder,
+    'aria-label': ariaLabel,
+  });
+  const toggleBtn = el(
+    'button',
+    {
+      type: 'button',
+      class: 'input-toggle-btn',
+      'aria-label': 'Tampilkan password',
+      'aria-pressed': 'false',
+      title: 'Tampilkan password',
+      onClick: () => {
+        visible = !visible;
+        input.type = visible ? 'text' : 'password';
+        toggleBtn.setAttribute('aria-pressed', String(visible));
+        toggleBtn.setAttribute('aria-label', visible ? 'Sembunyikan password' : 'Tampilkan password');
+        toggleBtn.title = visible ? 'Sembunyikan password' : 'Tampilkan password';
+        toggleBtn.replaceChildren(svgIcon(visible ? 'eyeOff' : 'eye', 'icon-sm'));
+        input.focus();
+      },
+    },
+    svgIcon('eye', 'icon-sm')
+  );
+  const wrap = el(
+    'div',
+    { class: `input-wrap has-trailing-btn${leadingIcon ? ' has-leading-icon' : ''}` },
+    leadingIcon ? el('span', { class: 'input-leading-icon', 'aria-hidden': 'true' }, svgIcon(leadingIcon, 'icon-sm')) : null,
+    input,
+    toggleBtn
+  );
+  return { wrap, input };
+}
+
+// Reusable Admin Password approval dialog (used for big discounts & voids).
+export function requestAdminApproval({ title = 'Persetujuan Password Admin', subtitle = '', requireReason = false }) {
   return new Promise((resolve) => {
-    const pinInput = el('input', {
-      type: 'password',
-      inputmode: 'numeric',
-      maxlength: '8',
-      autocomplete: 'off',
-      class: 'input num',
-      placeholder: 'Masukkan PIN Admin',
+    const { wrap: passWrap, input: passInput } = createPasswordField({
+      placeholder: 'Masukkan password Admin',
+      autocomplete: 'current-password',
     });
     const reasonInput = requireReason
       ? el('textarea', {
@@ -272,7 +366,7 @@ export function requestAdminApproval({ title = 'Persetujuan PIN Admin', subtitle
     if (reasonInput) {
       bodyNodes.push(el('div', { class: 'field' }, el('label', { class: 'field-label' }, 'Alasan (wajib dicatat di Audit Log)'), reasonInput));
     }
-    bodyNodes.push(el('div', { class: 'field' }, el('label', { class: 'field-label' }, 'PIN Admin'), pinInput, errText));
+    bodyNodes.push(el('div', { class: 'field' }, el('label', { class: 'field-label' }, 'Password Admin'), passWrap, errText));
 
     let settled = false;
     const finish = (val) => {
@@ -302,21 +396,21 @@ export function requestAdminApproval({ title = 'Persetujuan PIN Admin', subtitle
         reasonInput.focus();
         return;
       }
-      const pin = pinInput.value.trim();
-      if (!pin) {
-        errText.textContent = 'PIN Admin wajib diisi.';
+      const password = passInput.value;
+      if (!password) {
+        errText.textContent = 'Password Admin wajib diisi.';
         errText.hidden = false;
-        pinInput.focus();
+        passInput.focus();
         return;
       }
       submitBtn.disabled = true;
       try {
-        const admin = await verifyAdminPin(pin);
+        const admin = await verifyAdminPassword(password);
         if (!admin) {
-          errText.textContent = 'PIN Admin tidak valid.';
+          errText.textContent = 'Password Admin tidak valid.';
           errText.hidden = false;
-          pinInput.value = '';
-          pinInput.focus();
+          passInput.value = '';
+          passInput.focus();
           return;
         }
         finish({ admin, reason });
@@ -330,12 +424,12 @@ export function requestAdminApproval({ title = 'Persetujuan PIN Admin', subtitle
     }
 
     submitBtn.addEventListener('click', handleVerify);
-    pinInput.addEventListener('keydown', (e) => {
+    passInput.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
         e.preventDefault();
         handleVerify();
       }
     });
-    setTimeout(() => (reasonInput || pinInput).focus(), 50);
+    setTimeout(() => (reasonInput || passInput).focus(), 50);
   });
 }

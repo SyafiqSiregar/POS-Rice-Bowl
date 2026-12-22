@@ -72,10 +72,11 @@
   overflow: hidden;
 }
 .rcp-logo.has-logo {
-  width: 56px;
-  height: 56px;
-  border-radius: 8px;
+  width: 168px;
+  height: 48px;
+  border-radius: 0;
   background: transparent;
+  margin-bottom: 6px;
 }
 .rcp-logo-img {
   width: 100%;
@@ -189,6 +190,16 @@
   font-size: 0.75rem;
   color: #475569;
   text-align: right;
+}
+.rcp-note-box {
+  padding: 7px 9px;
+  border-radius: 6px;
+  background: #F8FAFC;
+  border: 1px dashed #94A3B8;
+  color: #0F172A;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  word-break: break-word;
 }
 
 /* Financial Summary */
@@ -321,6 +332,10 @@
   @page {
     margin: 4mm;
   }
+  @page report-a4 {
+    size: A4 landscape;
+    margin: 10mm;
+  }
   body {
     background: #FFFFFF !important;
   }
@@ -331,6 +346,12 @@
     display: flex !important;
     justify-content: center;
     background: #FFFFFF;
+    padding: 0;
+    width: 100%;
+  }
+  #printFrame .report-print-sheet {
+    page: report-a4;
+    max-width: none;
     padding: 0;
   }
   #printFrame .receipt-sheet {

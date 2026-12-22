@@ -60,13 +60,12 @@ function createCode39Svg(rawText) {
 
 function normalizeStore(storeInput) {
   if (typeof storeInput === 'string') {
-    return { name: storeInput || 'Toko Sumber Rezeki', address: 'Jl. Utama No. 1', phone: '', logo: '' };
+    return { name: 'UMAMI Rice Bowl', address: 'Jl. Utama No. 1', phone: '' };
   }
   return {
-    name: storeInput?.name || 'Toko Sumber Rezeki',
+    name: 'UMAMI Rice Bowl',
     address: storeInput?.address || 'Jl. Utama No. 1',
     phone: storeInput?.phone || '',
-    logo: storeInput?.logo || '',
   };
 }
 
@@ -80,8 +79,10 @@ export function buildReceiptSheet(tx, storeInput, paperSize = '58') {
     ['No. Struk', tx.invoice_no],
     ['Tanggal', formatDateTime(tx.created_at)],
     ['Kasir', tx.cashier_name],
+    tx.table_no ? ['Meja', tx.table_no] : null,
+    tx.customer_name ? ['Pelanggan', tx.customer_name] : null,
     ['Metode', tx.payment_method],
-  ];
+  ].filter(Boolean);
 
   const discLabel =
     tx.discount_type === '%' && tx.discount_value > 0
@@ -113,9 +114,7 @@ export function buildReceiptSheet(tx, storeInput, paperSize = '58') {
     el(
       'header',
       { class: 'rcp-header' },
-      store.logo
-        ? el('div', { class: 'rcp-logo has-logo' }, el('img', { src: store.logo, alt: store.name, class: 'rcp-logo-img' }))
-        : el('div', { class: 'rcp-logo' }, svgIcon('cart', 'icon-sm')),
+      el('div', { class: 'rcp-logo has-logo' }, el('img', { src: './assets/umami-logo-dark.png', alt: store.name, class: 'rcp-logo-img' })),
       el('h4', { class: 'rcp-store-name' }, store.name),
       store.address ? el('div', { class: 'rcp-store-meta' }, store.address) : null,
       store.phone ? el('div', { class: 'rcp-store-meta' }, `Telp: ${store.phone}`) : null,
@@ -153,6 +152,9 @@ export function buildReceiptSheet(tx, storeInput, paperSize = '58') {
       ),
       el('div', { class: 'rcp-item-count' }, `${tx.items.length} jenis · ${totalQty} item`)
     ),
+    tx.order_note
+      ? el('div', { class: 'rcp-note-box' }, el('strong', null, 'Catatan: '), tx.order_note)
+      : null,
     el('hr', { class: 'rcp-rule' }),
     el('div', { class: 'rcp-totals' }, ...summaryRows),
     el(
@@ -202,7 +204,7 @@ export function buildReceiptSheet(tx, storeInput, paperSize = '58') {
 }
 
 // Plain-text 58mm (32 cols) / 80mm (48 cols) formatter for ESC/POS Bluetooth & WhatsApp copy.
-export function formatReceiptText(tx, storeInput = 'Toko Sumber Rezeki', paperSize = '58') {
+export function formatReceiptText(tx, storeInput = 'UMAMI Rice Bowl', paperSize = '58') {
   const store = normalizeStore(storeInput);
   const width = paperSize === '80' ? 48 : 32;
   const dash = '-'.repeat(width);
@@ -228,6 +230,8 @@ export function formatReceiptText(tx, storeInput = 'Toko Sumber Rezeki', paperSi
     lr('No. Struk', tx.invoice_no),
     lr('Tanggal', formatDateTime(tx.created_at)),
     lr('Kasir', tx.cashier_name),
+    tx.table_no ? lr('Meja', tx.table_no) : null,
+    tx.customer_name ? lr('Pelanggan', tx.customer_name) : null,
     lr('Metode', tx.payment_method),
     dash,
   ].filter(Boolean);
@@ -235,6 +239,10 @@ export function formatReceiptText(tx, storeInput = 'Toko Sumber Rezeki', paperSi
   for (const item of tx.items) {
     rows.push(item.name);
     rows.push(lr(` ${item.qty} x ${formatRupiah(item.price)}`, formatRupiah(item.lineTotal)));
+  }
+
+  if (tx.order_note) {
+    rows.push(`Catatan: ${tx.order_note}`);
   }
 
   rows.push(dash);
@@ -255,7 +263,7 @@ export function formatReceiptText(tx, storeInput = 'Toko Sumber Rezeki', paperSi
   return rows.join('\n');
 }
 
-export function openReceiptModal(tx, storeInput = 'Toko Sumber Rezeki') {
+export function openReceiptModal(tx, storeInput = 'UMAMI Rice Bowl') {
   let paperSize = localStorage.getItem('pos_paper_size') === '80' ? '80' : '58';
   const stage = el('div', { class: 'receipt-stage' });
 

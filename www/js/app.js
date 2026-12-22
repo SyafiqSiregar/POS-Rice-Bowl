@@ -1,59 +1,80 @@
-// App entry point: DB init, PIN login screen, responsive navigation, theme toggle, clock, Capacitor back-button handler.
+// App entry point: DB init, username & password login screen, responsive navigation, theme toggle, clock, Capacitor back-button handler.
 
-import { getMeta, initDB } from './db.js';
-import { getActiveUsers, getUser, initIdleMonitor, isAdmin, loginWithPin, logout } from './auth.js';
-import { clear, el, formatClockWIB } from './utils.js';
-import { openModal, svgIcon, toast } from './ui.js';
+import { getActiveIngredients, getActiveProducts, getMeta, getOpenShift, initDB } from './db.js';
+import { getStockHealthSummary } from './inventory.js';
+import { getUser, initIdleMonitor, isAdmin, loginWithPassword, logout } from './auth.js';
+import { clear, el, formatClockWIB, formatLongDateID } from './utils.js';
+import { createPasswordField, openModal, svgIcon, toast } from './ui.js';
+import { mountDashboard } from './pages/dashboard.js';
 import { mountKasir } from './pages/kasir.js';
 import { mountStok } from './pages/stok.js';
+import { mountBahanBaku } from './pages/bahan-baku.js';
 import { mountRiwayat } from './pages/riwayat.js';
 import { mountPengeluaran } from './pages/pengeluaran.js';
 import { mountLaporan } from './pages/laporan.js';
 import { mountPengaturan } from './pages/pengaturan.js';
 
-let storeTitle = 'Toko Sumber Rezeki';
+const BRAND_NAME = 'UMAMI Rice Bowl';
+const BRAND_MARK = './assets/umami-mark-dark.png';
+let storeTitle = BRAND_NAME;
 let storeStockEnabled = false;
-let storeLogo = '';
 
 function buildBrandMark(extraClass = '') {
-  if (storeLogo) {
-    return el(
-      'div',
-      { class: `brand-icon has-logo ${extraClass}`.trim() },
-      el('img', { src: storeLogo, alt: storeTitle, class: 'brand-logo-img' })
-    );
-  }
-  return el('div', { class: `brand-icon ${extraClass}`.trim() }, svgIcon('cart'));
+  return el(
+    'div',
+    { class: `brand-icon has-logo ${extraClass}`.trim() },
+    el('img', { src: BRAND_MARK, alt: BRAND_NAME, class: 'brand-logo-img' })
+  );
 }
 
 function getPageMeta(id) {
   const map = {
-    kasir: { title: 'Kasir', sub: storeTitle },
-    stok: { title: storeStockEnabled ? 'Barang & Stok' : 'Menu & Produk', sub: storeStockEnabled ? 'Kelola katalog dan jumlah stok' : 'Kelola daftar menu dan status tersedia' },
+    dashboard: { title: 'Dashboard Operasional', sub: 'Pantau performa kasir, omzet, dan laba bersih harian' },
+    kasir: { title: 'Kasir (POS)', sub: storeTitle },
+    stok: { title: storeStockEnabled ? 'Barang & Stok' : 'Kelola Menu', sub: storeStockEnabled ? 'Kelola katalog, resep, dan jumlah stok' : 'Kelola daftar menu, resep bahan baku, dan ketersediaan' },
+    bahan: { title: 'Bahan Baku', sub: 'Kelola stok bahan mentah, batas minimum, dan restok' },
     riwayat: { title: isAdmin() ? 'Riwayat & Audit' : 'Riwayat Transaksi', sub: 'Daftar transaksi dan keamanan' },
-    pengeluaran: { title: 'Pengeluaran', sub: 'Biaya operasional dan kas laci' },
-    laporan: { title: 'Laporan', sub: 'Omzet, laba bersih, dan selisih shift' },
-    pengaturan: { title: 'Pengaturan', sub: 'Printer thermal, toko, akun, dan backup' },
+    pengeluaran: { title: 'Biaya Operasional', sub: 'Catat pengeluaran kas laci dan non-tunai' },
+    laporan: { title: 'Laporan Omzet', sub: 'Omzet, laba bersih, dan selisih shift' },
+    pengaturan: { title: 'Pengaturan & Backup', sub: 'Printer thermal, toko, akun, dan backup' },
   };
-  return map[id] || map.kasir;
+  return map[id] || map.dashboard;
 }
 
-let currentPage = 'kasir';
+let currentPage = 'dashboard';
 let activeController = null;
 let sidebarCollapsed = false;
 let clockInterval = null;
+let navStockAlert = { alertCount: 0, outCount: 0 };
+
+async function updateNavStockBadge() {
+  try {
+    const [ings, prods] = await Promise.all([getActiveIngredients(), getActiveProducts()]);
+    const summary = getStockHealthSummary(ings, prods);
+    navStockAlert = { alertCount: summary.alertCount, outCount: summary.out };
+    const badge = document.getElementById('nav-stock-alert-badge');
+    if (badge) {
+      badge.hidden = navStockAlert.alertCount <= 0;
+      badge.textContent = String(navStockAlert.alertCount);
+      badge.classList.toggle('has-out', navStockAlert.outCount > 0);
+    }
+  } catch {
+    // Ignore transient badge refresh errors before DB ready
+  }
+}
 
 function applyTheme(theme) {
   document.documentElement.setAttribute('data-theme', theme);
   localStorage.setItem('pos_theme', theme);
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', theme === 'dark' ? '#16181D' : '#1E4D7B');
+  if (meta) meta.setAttribute('content', theme === 'dark' ? '#16110F' : '#231A16');
 }
 
 function toggleTheme() {
   const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
   applyTheme(next);
-  renderChrome();
+  if (getUser()) renderChrome();
+  else renderLogin();
 }
 
 function getInitials(name) {
@@ -64,140 +85,273 @@ function getInitials(name) {
     .join('');
 }
 
+function buildAccentUnderlineSvg() {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 180 14');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('class', 'login-hero-underline');
+  svg.setAttribute('preserveAspectRatio', 'none');
+  const path = document.createElementNS(ns, 'path');
+  path.setAttribute('d', 'M3 10.5C46 3.2 128 2.4 177 8.5');
+  path.setAttribute('stroke', 'currentColor');
+  path.setAttribute('stroke-width', '3.2');
+  path.setAttribute('stroke-linecap', 'round');
+  svg.appendChild(path);
+  return svg;
+}
+
 async function renderLogin(notice = '') {
   const loginEl = document.getElementById('loginScreen');
   const shellEl = document.getElementById('appShell');
   shellEl.hidden = true;
   loginEl.hidden = false;
 
-  const users = await getActiveUsers();
-  let selectedUsername = users.find((u) => u.role === 'kasir')?.username || users[0]?.username || 'kasir';
-  let pin = '';
+  const openShift = await getOpenShift();
+  let submitting = false;
+  let showResetHelp = false;
+  const dark = document.documentElement.getAttribute('data-theme') === 'dark';
 
-  const errEl = el('div', { class: 'field-error text-center', role: 'alert', hidden: !notice }, notice);
-  const pinDots = el(
+  const errText = el('span', null, notice);
+  const errEl = el(
     'div',
-    { class: 'pin-dots', 'aria-label': 'Status PIN' },
-    ...Array.from({ length: 6 }, () => el('span', { class: 'pin-dot' }))
+    { class: 'login-error', role: 'alert', hidden: !notice },
+    svgIcon('alert', 'icon-sm'),
+    errText
   );
 
-  // Hidden-but-accessible PIN input so keyboard & password managers also work cleanly.
-  const pinInput = el('input', {
-    type: 'password',
-    inputmode: 'numeric',
-    maxlength: '6',
-    autocomplete: 'current-password',
-    class: 'input num pin-input',
-    placeholder: 'Ketik atau sentuh PIN 6 digit',
-    'aria-label': 'Masukkan PIN 6 digit',
+  const usernameInput = el('input', {
+    id: 'loginUsername',
+    type: 'text',
+    autocomplete: 'username',
+    autocapitalize: 'none',
+    spellcheck: 'false',
+    class: 'input login-input',
+    placeholder: 'Username (contoh: kasir)',
+    required: true,
   });
 
-  const accountBtns = users.map((u) =>
+  const { wrap: passwordWrap, input: passwordInput } = createPasswordField({
+    id: 'loginPassword',
+    placeholder: 'Password',
+    autocomplete: 'current-password',
+  });
+  passwordInput.classList.add('login-input');
+  passwordInput.required = true;
+
+  const resetHelpBox = el(
+    'div',
+    { class: 'login-help-box', role: 'status', hidden: true },
+    'Reset password dilakukan secara offline oleh Admin melalui menu ',
+    el('strong', null, 'Pengaturan → Akun Petugas'),
+    '.'
+  );
+
+  const forgotBtn = el(
+    'button',
+    {
+      type: 'button',
+      class: 'login-forgot-btn',
+      'aria-expanded': 'false',
+      onClick: () => {
+        showResetHelp = !showResetHelp;
+        resetHelpBox.hidden = !showResetHelp;
+        forgotBtn.setAttribute('aria-expanded', String(showResetHelp));
+      },
+    },
+    'Lupa password?'
+  );
+
+  const submitBtn = el(
+    'button',
+    { type: 'submit', class: 'btn btn-primary login-submit-btn' },
+    'Masuk'
+  );
+
+  const loginForm = el(
+    'form',
+    { class: 'login-form', novalidate: true },
+    el(
+      'div',
+      { class: 'field login-field' },
+      el('label', { for: 'loginUsername', class: 'login-field-label' }, 'Username'),
+      usernameInput
+    ),
+    el(
+      'div',
+      { class: 'field login-field' },
+      el('label', { for: 'loginPassword', class: 'login-field-label' }, 'Password'),
+      passwordWrap
+    ),
+    el('div', { class: 'login-aux-row' }, forgotBtn),
+    resetHelpBox,
+    errEl,
+    submitBtn
+  );
+
+  function triggerFormShake() {
+    loginForm.classList.remove('is-shake');
+    void loginForm.offsetWidth;
+    loginForm.classList.add('is-shake');
+  }
+
+  function clearError() {
+    if (!errEl.hidden) errEl.hidden = true;
+  }
+
+  usernameInput.addEventListener('input', clearError);
+  passwordInput.addEventListener('input', clearError);
+
+  loginForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (submitting) return;
+
+    const username = usernameInput.value.trim();
+    const password = passwordInput.value;
+
+    if (!username) {
+      errText.textContent = 'Username wajib diisi.';
+      errEl.hidden = false;
+      triggerFormShake();
+      usernameInput.focus();
+      return;
+    }
+    if (!password) {
+      errText.textContent = 'Password wajib diisi.';
+      errEl.hidden = false;
+      triggerFormShake();
+      passwordInput.focus();
+      return;
+    }
+
+    submitting = true;
+    errEl.hidden = true;
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Memverifikasi...';
+
+    try {
+      await loginWithPassword(username, password);
+      passwordInput.value = '';
+      submitting = false;
+      enterApp();
+    } catch (err) {
+      passwordInput.value = '';
+      submitting = false;
+      submitBtn.disabled = false;
+      submitBtn.textContent = 'Masuk';
+      errText.textContent = err.message;
+      errEl.hidden = false;
+      triggerFormShake();
+      passwordInput.focus();
+    }
+  });
+
+  const loginClock = el('span', { id: 'loginClockVal', class: 'num' }, formatClockWIB());
+
+  const heroCard = el(
+    'aside',
+    { class: 'login-hero-card is-poster', 'aria-label': 'Ringkasan aplikasi kasir' },
+    el(
+      'div',
+      { class: 'login-hero-copy' },
+      el(
+        'h1',
+        null,
+        'Kelola kasir lebih ',
+        el('br'),
+        'mudah & cepat ',
+        el('br'),
+        'di ',
+        el('span', { class: 'login-hero-accent' }, 'satu layar.', buildAccentUnderlineSvg())
+      ),
+      el(
+        'p',
+        null,
+        'Catat transaksi, pantau stok bahan, dan tutup shift harian tetap lancar meski tanpa internet.'
+      )
+    ),
+    el(
+      'div',
+      { class: 'login-hero-media', 'aria-hidden': 'true' },
+      el('img', {
+        src: './assets/login-hero-poster.webp',
+        alt: '',
+        class: 'login-hero-img',
+        width: '1050',
+        height: '1400',
+      })
+    )
+  );
+
+  const shiftLabel = openShift ? 'Shift Aktif' : 'Laci Terkunci';
+  const shiftTitle = openShift
+    ? `Shift aktif oleh ${openShift.cashier_name}`
+    : 'Buka shift setelah masuk untuk mulai transaksi';
+
+  const authPanel = el(
+    'div',
+    { class: 'login-auth-panel' },
     el(
       'button',
       {
         type: 'button',
-        class: 'account-btn',
-        'aria-pressed': String(u.username === selectedUsername),
-        dataset: { username: u.username },
-        onClick: () => {
-          selectedUsername = u.username;
-          for (const b of accountBtns) b.setAttribute('aria-pressed', String(b.dataset.username === selectedUsername));
-          pin = '';
-          syncPinUI();
-        },
+        class: 'btn btn-ghost btn-icon login-theme-btn',
+        'aria-label': dark ? 'Ganti ke mode terang' : 'Ganti ke mode gelap',
+        title: dark ? 'Mode Terang' : 'Mode Gelap',
+        onClick: toggleTheme,
       },
-      el('span', { class: 'account-btn-name' }, u.name),
-      el('span', { class: 'account-btn-role' }, u.role === 'admin' ? 'Admin / Pemilik' : 'Kasir')
-    )
-  );
-
-  function syncPinUI() {
-    pinInput.value = pin;
-    const dots = pinDots.children;
-    for (let i = 0; i < dots.length; i++) {
-      dots[i].classList.toggle('filled', i < pin.length);
-    }
-  }
-
-  async function tryLogin() {
-    if (pin.length < 4) {
-      errEl.textContent = 'Masukkan PIN minimal 4 digit.';
-      errEl.hidden = false;
-      return;
-    }
-    errEl.hidden = true;
-    try {
-      await loginWithPin(selectedUsername, pin);
-      pin = '';
-      enterApp();
-    } catch (err) {
-      pin = '';
-      syncPinUI();
-      errEl.textContent = err.message;
-      errEl.hidden = false;
-    }
-  }
-
-  const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'Hapus', '0', 'Masuk'];
-  const pinPad = el(
-    'div',
-    { class: 'pin-pad' },
-    ...keys.map((k) =>
+      svgIcon(dark ? 'sun' : 'moon', 'icon-sm')
+    ),
+    el(
+      'div',
+      { class: 'login-auth-inner' },
       el(
-        'button',
-        {
-          type: 'button',
-          class: `pin-key num ${k.length > 1 ? 'pin-key-action' : ''}`,
-          onClick: () => {
-            errEl.hidden = true;
-            if (k === 'Hapus') {
-              pin = pin.slice(0, -1);
-              syncPinUI();
-            } else if (k === 'Masuk') {
-              tryLogin();
-            } else if (pin.length < 6) {
-              pin += k;
-              syncPinUI();
-              if (pin.length === 6) tryLogin();
-            }
-          },
-        },
-        k
+        'div',
+        { class: 'login-brand-inline' },
+        el('img', { src: './assets/umami-logo-dark.png', alt: storeTitle, class: 'login-wordmark is-light' }),
+        el('img', { src: './assets/umami-logo-white.png', alt: storeTitle, class: 'login-wordmark is-dark' })
+      ),
+      el(
+        'div',
+        { class: 'login-auth-head' },
+        el('h2', null, 'Selamat Datang'),
+        el('p', null, 'Silakan masuk ke akun kasir Anda')
+      ),
+      loginForm,
+      el('div', { class: 'login-divider', 'aria-hidden': 'true' }, el('span', null, 'Status Perangkat')),
+      el(
+        'div',
+        { class: 'login-status-chips', 'aria-label': 'Status jam dan shift kasir' },
+        el(
+          'div',
+          { class: 'login-status-chip', title: formatLongDateID() },
+          svgIcon('clock', 'icon-sm'),
+          loginClock
+        ),
+        el(
+          'div',
+          { class: `login-status-chip${openShift ? ' is-open' : ''}`, title: shiftTitle },
+          svgIcon(openShift ? 'check' : 'lock', 'icon-sm'),
+          el('span', null, shiftLabel)
+        )
+      ),
+      el(
+        'p',
+        { class: 'login-note' },
+        'Akun awal: ',
+        el('strong', { class: 'num' }, 'kasir / 111111'),
+        ' · ',
+        el('strong', { class: 'num' }, 'admin / 123456')
       )
     )
   );
 
-  pinInput.addEventListener('input', () => {
-    pin = pinInput.value.replace(/[^0-9]/g, '').slice(0, 6);
-    syncPinUI();
-  });
-  pinInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      tryLogin();
-    }
-  });
-
-  const card = el(
-    'div',
-    { class: 'login-card' },
-    el(
-      'div',
-      { class: 'login-brand' },
-      buildBrandMark(),
-      el('div', null, el('h1', null, storeTitle), el('p', null, 'Sistem Kasir Offline-First'))
-    ),
-    el('div', { class: 'field' }, el('span', { class: 'field-label' }, 'Pilih Akun'), el('div', { class: 'account-picker' }, ...accountBtns)),
-    pinDots,
-    pinInput,
-    errEl,
-    pinPad,
-    el('p', { class: 'login-note' }, 'PIN Awal — Kasir: 111111 · Admin: 123456')
-  );
+  const shell = el('div', { class: 'login-shell' }, heroCard, authPanel);
 
   clear(loginEl);
-  loginEl.appendChild(card);
+  loginEl.appendChild(shell);
+  setTimeout(() => usernameInput.focus(), 40);
 }
 
 function renderChrome() {
@@ -210,14 +364,29 @@ function renderChrome() {
   sidebar.classList.toggle('collapsed', sidebarCollapsed);
   clear(sidebar);
 
-  const navItems = [
-    { id: 'kasir', label: 'Kasir', icon: 'cart' },
-    { id: 'stok', label: storeStockEnabled ? 'Barang & Stok' : 'Menu & Produk', icon: 'box' },
-    { id: 'riwayat', label: isAdmin() ? 'Riwayat & Audit' : 'Riwayat', icon: 'receipt' },
-    { id: 'pengeluaran', label: 'Pengeluaran', icon: 'wallet' },
-    isAdmin() ? { id: 'laporan', label: 'Laporan', icon: 'chart' } : null,
-    { id: 'pengaturan', label: 'Pengaturan', icon: 'settings' },
-  ].filter(Boolean);
+  const navGroups = [
+    {
+      heading: 'OPERASIONAL',
+      items: [
+        { id: 'dashboard', label: 'Dashboard', icon: 'dashboard' },
+        { id: 'kasir', label: 'Kasir (POS)', icon: 'cart' },
+        { id: 'stok', label: storeStockEnabled ? 'Barang & Stok' : 'Kelola Menu', icon: 'box' },
+        { id: 'bahan', label: 'Bahan Baku', icon: 'layers' },
+      ],
+    },
+    {
+      heading: 'DATA & REKAP',
+      items: [
+        { id: 'riwayat', label: isAdmin() ? 'Riwayat & Audit' : 'Riwayat Transaksi', icon: 'receipt' },
+        { id: 'pengeluaran', label: 'Biaya Operasional', icon: 'wallet' },
+        isAdmin() ? { id: 'laporan', label: 'Laporan Omzet', icon: 'chart' } : null,
+      ].filter(Boolean),
+    },
+    {
+      heading: 'SISTEM & AKSES',
+      items: [{ id: 'pengaturan', label: 'Pengaturan & Backup', icon: 'settings' }],
+    },
+  ];
 
   sidebar.append(
     el(
@@ -227,14 +396,15 @@ function renderChrome() {
         'div',
         { class: 'brand-mark' },
         buildBrandMark(),
-        el('div', { class: 'brand-copy' }, el('h1', null, storeTitle), el('p', null, 'POS Offline'))
+        el('div', { class: 'brand-copy' }, el('h1', { title: storeTitle }, storeTitle), el('p', null, 'POS Offline'))
       ),
       el(
         'button',
         {
           type: 'button',
-          class: 'btn btn-ghost btn-icon',
+          class: 'btn btn-ghost btn-icon sidebar-toggle-btn',
           'aria-label': sidebarCollapsed ? 'Lebarkan menu' : 'Ciutkan menu',
+          title: sidebarCollapsed ? 'Lebarkan menu' : 'Ciutkan menu',
           onClick: () => {
             sidebarCollapsed = !sidebarCollapsed;
             renderChrome();
@@ -246,19 +416,34 @@ function renderChrome() {
     el(
       'div',
       { class: 'nav-list' },
-      ...navItems.map((item) =>
-        el(
-          'button',
-          {
-            type: 'button',
-            class: 'nav-btn',
-            'aria-current': item.id === currentPage ? 'page' : null,
-            onClick: () => navigate(item.id),
-          },
-          svgIcon(item.icon),
-          el('span', { class: 'nav-label' }, item.label)
-        )
-      )
+      ...navGroups.flatMap((grp, gIdx) => [
+        el('div', { class: gIdx === 0 ? 'nav-group-label first' : 'nav-group-label' }, grp.heading),
+        ...grp.items.map((item) =>
+          el(
+            'button',
+            {
+              type: 'button',
+              class: 'nav-btn',
+              'aria-current': item.id === currentPage ? 'page' : null,
+              onClick: () => navigate(item.id),
+            },
+            svgIcon(item.icon),
+            el('span', { class: 'nav-label' }, item.label),
+            item.id === 'bahan'
+              ? el(
+                  'span',
+                  {
+                    id: 'nav-stock-alert-badge',
+                    class: `nav-stock-badge num ${navStockAlert.outCount > 0 ? 'has-out' : ''}`,
+                    hidden: navStockAlert.alertCount <= 0,
+                    'aria-label': `${navStockAlert.alertCount} bahan perlu perhatian`,
+                  },
+                  String(navStockAlert.alertCount)
+                )
+              : null
+          )
+        ),
+      ])
     ),
     el(
       'div',
@@ -273,7 +458,7 @@ function renderChrome() {
         'button',
         { type: 'button', class: 'nav-btn nav-danger', onClick: () => logout('manual') },
         svgIcon('logout'),
-        el('span', { class: 'nav-label' }, 'Kunci / Keluar')
+        el('span', { class: 'nav-label' }, 'Keluar')
       )
     )
   );
@@ -282,18 +467,36 @@ function renderChrome() {
   const topbar = document.getElementById('topbar');
   const meta = getPageMeta(currentPage);
   const clockNode = el('span', { id: 'clockVal', class: 'num' }, formatClockWIB());
+  const isDash = currentPage === 'dashboard';
+  const isKasir = currentPage === 'kasir';
+  const shiftSlot = isKasir ? el('div', { id: 'topbarShiftSlot', class: 'topbar-shift-slot' }) : null;
   clear(topbar);
-  topbar.append(
+  const topbarNodes = [
     el(
       'div',
       { class: 'topbar-brand-group' },
-      storeLogo ? buildBrandMark('mobile-only topbar-logo') : null,
+      buildBrandMark('mobile-only topbar-logo'),
       el('div', { class: 'topbar-title-group' }, el('h2', null, meta.title), el('p', null, meta.sub))
     ),
+    shiftSlot,
     el(
       'div',
       { class: 'topbar-meta' },
-      el('div', { class: 'meta-pill desktop-only' }, el('span', { class: 'dot' }), clockNode),
+      isDash
+        ? el('div', { class: 'meta-pill desktop-only' }, svgIcon('calendar', 'icon-sm'), el('span', null, formatLongDateID()))
+        : el('div', { class: 'meta-pill desktop-only' }, el('span', { class: 'dot' }), clockNode),
+      isDash
+        ? el(
+            'button',
+            {
+              type: 'button',
+              class: 'btn btn-primary btn-sm topbar-cta',
+              onClick: () => navigate('kasir'),
+            },
+            svgIcon('cart', 'icon-sm'),
+            'Buka Kasir'
+          )
+        : null,
       el(
         'button',
         {
@@ -320,19 +523,18 @@ function renderChrome() {
         },
         svgIcon('logout')
       )
-    )
-  );
+    ),
+  ].filter(Boolean);
+  topbar.append(...topbarNodes);
 
   // Mobile Bottom Nav (max 5 spacious tabs; secondary pages open cleanly via "Lainnya")
   const bottomNav = document.getElementById('bottomNav');
   clear(bottomNav);
   const mobilePrimary = [
+    { id: 'dashboard', label: 'Dashboard', icon: 'dashboard' },
     { id: 'kasir', label: 'Kasir', icon: 'cart' },
     { id: 'stok', label: storeStockEnabled ? 'Stok' : 'Menu', icon: 'box' },
     { id: 'riwayat', label: 'Riwayat', icon: 'receipt' },
-    isAdmin()
-      ? { id: 'laporan', label: 'Laporan', icon: 'chart' }
-      : { id: 'pengeluaran', label: 'Biaya', icon: 'wallet' },
   ];
   for (const item of mobilePrimary) {
     bottomNav.appendChild(
@@ -363,11 +565,15 @@ function renderChrome() {
       el('span', null, 'Lainnya')
     )
   );
+  if (shiftSlot && activeController?.mountShiftSlot) {
+    activeController.mountShiftSlot(shiftSlot);
+  }
 }
 
 function openMobileMoreMenu() {
   const closeBtn = el('button', { type: 'button', class: 'btn btn-secondary' }, 'Tutup');
   const items = [
+    { id: 'bahan', label: 'Bahan Baku & Restok', icon: 'layers' },
     { id: 'pengeluaran', label: 'Pengeluaran Operasional', icon: 'wallet' },
     isAdmin() ? { id: 'laporan', label: 'Laporan Keuangan & Shift', icon: 'chart' } : null,
     { id: 'pengaturan', label: 'Pengaturan & Printer', icon: 'settings' },
@@ -402,34 +608,47 @@ function openMobileMoreMenu() {
   closeBtn.addEventListener('click', () => close());
 }
 
-function navigate(pageId) {
+function navigate(pageId, opts = {}) {
   if (activeController?.destroy) activeController.destroy();
   activeController = null;
   currentPage = pageId;
   renderChrome();
 
   const host = document.getElementById('pageHost');
-  if (pageId === 'kasir') activeController = mountKasir(host);
-  else if (pageId === 'stok') activeController = mountStok(host);
-  else if (pageId === 'riwayat') activeController = mountRiwayat(host);
+  if (pageId === 'dashboard') {
+    activeController = mountDashboard(host, { onNavigate: navigate, onInventoryChanged: updateNavStockBadge });
+  } else if (pageId === 'kasir') {
+    activeController = mountKasir(host, {
+      shiftSlot: document.getElementById('topbarShiftSlot'),
+      onInventoryChanged: updateNavStockBadge,
+    });
+  } else if (pageId === 'stok') {
+    activeController = mountStok(host, { onNavigate: navigate, onInventoryChanged: updateNavStockBadge });
+  } else if (pageId === 'bahan') {
+    activeController = mountBahanBaku(host, {
+      initialTab: opts.initialTab || 'stock',
+      initialStatus: opts.initialStatus || 'ALL',
+      onInventoryChanged: updateNavStockBadge,
+    });
+  } else if (pageId === 'riwayat') activeController = mountRiwayat(host, 'tx', { onInventoryChanged: updateNavStockBadge });
   else if (pageId === 'pengeluaran') activeController = mountPengeluaran(host);
   else if (pageId === 'laporan') activeController = mountLaporan(host);
   else if (pageId === 'pengaturan') {
     activeController = mountPengaturan(host, {
       onStoreUpdated: (s) => {
-        storeTitle = s.name || storeTitle;
+        storeTitle = BRAND_NAME;
         storeStockEnabled = Boolean(s.stockEnabled);
-        storeLogo = s.logo || '';
         renderChrome();
       },
     });
   }
+  updateNavStockBadge();
 }
 
 function enterApp() {
   document.getElementById('loginScreen').hidden = true;
   document.getElementById('appShell').hidden = false;
-  navigate('kasir');
+  navigate(isAdmin() ? 'dashboard' : 'kasir');
   toast(`Selamat bertugas, ${getUser().name}.`, 'success');
 }
 
@@ -460,9 +679,8 @@ async function boot() {
   try {
     await initDB();
     const store = await getMeta('store');
-    if (store?.name) storeTitle = store.name;
+    storeTitle = BRAND_NAME;
     storeStockEnabled = Boolean(store?.stockEnabled);
-    storeLogo = store?.logo || '';
   } catch (err) {
     toast(`Gagal inisialisasi DB: ${err.message}`, 'error');
     return;
@@ -478,8 +696,11 @@ async function boot() {
 
   clearInterval(clockInterval);
   clockInterval = setInterval(() => {
+    const nowText = formatClockWIB();
     const node = document.getElementById('clockVal');
-    if (node) node.textContent = formatClockWIB();
+    if (node) node.textContent = nowText;
+    const loginNode = document.getElementById('loginClockVal');
+    if (loginNode) loginNode.textContent = nowText;
   }, 1000);
 
   await renderLogin();

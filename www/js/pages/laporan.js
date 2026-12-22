@@ -6,9 +6,15 @@ import { getUser, isAdmin } from '../auth.js';
 import { clear, el, formatDateTime, formatRupiah } from '../utils.js';
 import { svgIcon, toast } from '../ui.js';
 import { showShiftRecapModal } from '../shift-ui.js';
-import { downloadReportExcel, exportReportPdf, getPeriodLabel } from '../report-export.js?v=3';
+import { downloadReportExcel, exportReportPdf, getPeriodLabel } from '../report-export.js';
+import { createBarChart } from '../charts.js';
 
-const SVG_NS = 'http://www.w3.org/2000/svg';
+function formatShortDateID(isoDate) {
+  const [y, m, d] = String(isoDate || '').split('-');
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agt', 'Sep', 'Okt', 'Nov', 'Des'];
+  const mIdx = Math.max(0, Math.min(11, Number(m) - 1));
+  return { short: `${Number(d)} ${months[mIdx]}`, full: `${Number(d)} ${months[mIdx]} ${y || ''}`.trim() };
+}
 
 function buildDailySvgChart(dailySales) {
   if (!dailySales.length) {
@@ -21,70 +27,55 @@ function buildDailySvgChart(dailySales) {
     );
   }
 
-  const maxVal = Math.max(...dailySales.map((d) => d.total), 1);
-  const w = 640;
-  const h = 210;
-  const padL = 16;
-  const padR = 16;
-  const padT = 26;
-  const padB = 34;
-  const chartW = w - padL - padR;
-  const chartH = h - padT - padB;
-  const slot = chartW / dailySales.length;
-  const barW = Math.min(44, Math.max(14, slot * 0.56));
-
-  const svg = document.createElementNS(SVG_NS, 'svg');
-  svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
-  svg.setAttribute('class', 'sales-chart-svg');
-  svg.setAttribute('role', 'img');
-  svg.setAttribute('aria-label', 'Grafik omzet penjualan harian');
-
-  // Baseline + mid guide line
-  for (const ratio of [0, 0.5, 1]) {
-    const y = padT + chartH * (1 - ratio);
-    const gridLine = document.createElementNS(SVG_NS, 'line');
-    gridLine.setAttribute('x1', String(padL));
-    gridLine.setAttribute('x2', String(w - padR));
-    gridLine.setAttribute('y1', String(y));
-    gridLine.setAttribute('y2', String(y));
-    gridLine.setAttribute('class', 'chart-grid-line');
-    svg.appendChild(gridLine);
-  }
-
-  dailySales.forEach((d, idx) => {
-    const barH = Math.max(4, Math.round((d.total / maxVal) * chartH));
-    const cx = padL + slot * idx + slot / 2;
-    const x = cx - barW / 2;
-    const y = padT + chartH - barH;
-
-    const rect = document.createElementNS(SVG_NS, 'rect');
-    rect.setAttribute('x', String(x));
-    rect.setAttribute('y', String(y));
-    rect.setAttribute('width', String(barW));
-    rect.setAttribute('height', String(barH));
-    rect.setAttribute('rx', '6');
-    rect.setAttribute('class', 'chart-bar');
-    svg.appendChild(rect);
-
-    const shortAmt = d.total >= 1000000 ? `${(d.total / 1000000).toFixed(1)}jt` : `${Math.round(d.total / 1000)}rb`;
-    const valTxt = document.createElementNS(SVG_NS, 'text');
-    valTxt.setAttribute('x', String(cx));
-    valTxt.setAttribute('y', String(y - 6));
-    valTxt.setAttribute('text-anchor', 'middle');
-    valTxt.setAttribute('class', 'chart-val-lbl');
-    valTxt.textContent = shortAmt;
-    svg.appendChild(valTxt);
-
-    const dayLbl = document.createElementNS(SVG_NS, 'text');
-    dayLbl.setAttribute('x', String(cx));
-    dayLbl.setAttribute('y', String(h - 10));
-    dayLbl.setAttribute('text-anchor', 'middle');
-    dayLbl.setAttribute('class', 'chart-axis-lbl');
-    dayLbl.textContent = d.date.slice(5); // MM-DD
-    svg.appendChild(dayLbl);
+  const barData = dailySales.map((d) => {
+    const f = formatShortDateID(d.date);
+    return { label: f.short, fullLabel: f.full, value: d.total };
   });
 
-  return svg;
+  return el(
+    'div',
+    { class: 'dash-chart-wrap' },
+    createBarChart({
+      data: barData,
+      seriesLabel: 'Omzet',
+      color: 'var(--chart-1)',
+      ariaLabel: 'Grafik omzet penjualan harian',
+    })
+  );
+}
+
+function isDrinkCategory(cat) {
+  const c = String(cat || '').toLowerCase();
+  return c.includes('minum') || c.includes('kopi') || c.includes('teh') || c.includes('drink') || c.includes('coffee');
+}
+
+function summarizeCategorySplit(transactions = []) {
+  let drinkRev = 0;
+  let drinkQty = 0;
+  let foodRev = 0;
+  let foodQty = 0;
+  for (const t of transactions) {
+    if (t.status === 'void') continue;
+    for (const it of t.items || []) {
+      const qty = Number(it.qty) || 0;
+      const rev = Number(it.lineTotal) || (Number(it.price) || 0) * qty;
+      if (isDrinkCategory(it.category)) {
+        drinkRev += rev;
+        drinkQty += qty;
+      } else {
+        foodRev += rev;
+        foodQty += qty;
+      }
+    }
+  }
+  return { drinkRev, drinkQty, foodRev, foodQty };
+}
+
+function formatSummaryPeriodLabel(period) {
+  const d = new Date();
+  const dateStr = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+  const lbl = period === 'all' ? 'Keseluruhan' : getPeriodLabel(period);
+  return `${lbl} (${dateStr})`;
 }
 
 function getStartDateForPeriod(period) {
@@ -129,7 +120,7 @@ export function mountLaporan(host) {
   let transactions = [];
   let expenses = [];
   let shifts = [];
-  let storeInfo = { name: 'Toko Sumber Rezeki', address: '', phone: '' };
+  let storeInfo = { name: 'UMAMI Rice Bowl', address: '', phone: '' };
   let period = '7d';
   let lastView = null;
 
@@ -162,7 +153,7 @@ export function mountLaporan(host) {
     'button',
     {
       type: 'button',
-      class: 'btn btn-secondary btn-sm',
+      class: 'btn btn-secondary btn-sm rpt-export-btn',
       onClick: async () => {
         if (!lastView) return;
         downloadReportExcel(lastView);
@@ -175,14 +166,14 @@ export function mountLaporan(host) {
       },
     },
     svgIcon('download', 'icon-sm'),
-    'Export Excel'
+    'Excel'
   );
 
   const pdfBtn = el(
     'button',
     {
       type: 'button',
-      class: 'btn btn-primary btn-sm',
+      class: 'btn btn-secondary btn-sm rpt-export-btn',
       onClick: async () => {
         if (!lastView) return;
         await logAudit({
@@ -194,35 +185,58 @@ export function mountLaporan(host) {
       },
     },
     svgIcon('printer', 'icon-sm'),
-    'Export PDF'
+    'PDF'
   );
 
   const reportBar = el(
     'div',
-    { class: 'report-toolbar' },
+    { class: 'rpt-bento-toolbar' },
     periodRow,
-    el('div', { class: 'data-row-actions' }, excelBtn, pdfBtn)
+    el('div', { class: 'rpt-export-group' }, excelBtn, pdfBtn)
   );
 
-  const brandHeader = el('div', { class: 'report-brand-strip' });
-  const kpiStrip = el('div', { class: 'summary-strip' });
-  const chartCard = el('div', { class: 'report-card' });
-  const splitGrid = el('div', { class: 'report-grid-2' });
-  const shiftsCard = el('div', { class: 'report-card' });
+  const heroCard = el('article', { class: 'rpt-bento-hero', 'aria-label': 'Estimasi laba bersih' });
+  const kpiGrid = el('div', { class: 'rpt-bento-kpis' });
+  const topRow = el(
+    'div',
+    { class: 'rpt-bento-top' },
+    heroCard,
+    el('div', { class: 'rpt-bento-right' }, reportBar, kpiGrid)
+  );
+
+  const summaryTableCard = el('div', { class: 'report-card rpt-bento-card rpt-summary-table-card' });
+  const chartCard = el('div', { class: 'report-card rpt-bento-card' });
+  const shiftsCard = el('div', { class: 'report-card rpt-bento-card' });
+  const topCard = el('div', { class: 'report-card rpt-bento-card' });
+
+  const botRow = el('div', { class: 'rpt-bento-row' }, shiftsCard, topCard);
 
   const page = el(
     'section',
-    { class: 'page-scroll', 'aria-label': 'Laporan keuangan dan shift' },
-    brandHeader,
-    reportBar,
-    kpiStrip,
+    { class: 'page-scroll rpt-bento-page', 'aria-label': 'Laporan keuangan dan shift' },
+    topRow,
+    summaryTableCard,
     chartCard,
-    splitGrid,
-    shiftsCard
+    botRow
   );
 
   clear(host);
   host.appendChild(page);
+
+  function buildKpiTile({ label, value, sub, icon, tone = '' }) {
+    return el(
+      'div',
+      { class: 'rpt-bento-kpi' },
+      el(
+        'div',
+        { class: 'rpt-bento-kpi-head' },
+        el('span', { class: 'rpt-bento-kpi-lbl' }, label),
+        el('span', { class: `rpt-bento-kpi-ico ${tone ? `is-${tone}` : ''}`.trim(), 'aria-hidden': 'true' }, svgIcon(icon, 'icon-sm'))
+      ),
+      el('strong', { class: `rpt-bento-kpi-val num ${tone === 'danger' ? 'text-danger' : ''}`.trim() }, value),
+      el('span', { class: 'rpt-bento-kpi-sub' }, sub)
+    );
+  }
 
   function render() {
     periodRow.querySelectorAll('button').forEach((b) => {
@@ -243,31 +257,125 @@ export function mountLaporan(host) {
       expenses: filteredExp,
       shifts: filteredShifts,
       actorName: getUser()?.name || 'Admin',
+      actorRole: getUser()?.role || 'admin',
     };
 
-    clear(brandHeader);
-    brandHeader.append(
-      storeInfo.logo
-        ? el('div', { class: 'brand-icon has-logo' }, el('img', { src: storeInfo.logo, alt: storeInfo.name, class: 'brand-logo-img' }))
-        : el('div', { class: 'brand-icon' }, svgIcon('chart')),
+    const marginPct = rpt.netRevenue > 0 ? Math.round((rpt.grossProfit / rpt.netRevenue) * 100) : 0;
+    const catSplit = summarizeCategorySplit(filteredTx);
+
+    clear(heroCard);
+    heroCard.append(
       el(
         'div',
-        { class: 'report-brand-copy' },
-        el('strong', null, storeInfo.name || 'Toko Sumber Rezeki'),
-        el('span', null, `${[storeInfo.address, storeInfo.phone ? `Telp: ${storeInfo.phone}` : ''].filter(Boolean).join(' · ') || 'Ringkasan Laporan Keuangan'} · ${getPeriodLabel(period)}`)
+        { class: 'rpt-hero-top' },
+        el('span', { class: 'rpt-hero-badge' }, 'UMAMI Rice Bowl'),
+        el('span', { class: 'rpt-hero-period' }, getPeriodLabel(period))
+      ),
+      el(
+        'div',
+        { class: 'rpt-hero-copy' },
+        el('span', { class: 'rpt-hero-lbl' }, 'Estimasi Laba Bersih'),
+        el('strong', { class: `rpt-hero-val num ${rpt.netProfit < 0 ? 'is-loss' : ''}`.trim() }, formatRupiah(rpt.netProfit)),
+        el('p', { class: 'rpt-hero-sub' }, 'Laba kotor dikurangi biaya operasional.')
+      ),
+      el(
+        'div',
+        { class: 'rpt-hero-media', 'aria-hidden': 'true' },
+        el('img', { src: './assets/login-hero.jpg', alt: '', class: 'rpt-hero-img', width: '960', height: '720' })
       )
     );
 
-    clear(kpiStrip);
-    kpiStrip.append(
-      el('div', { class: 'stat-tile' }, el('span', { class: 'lbl' }, `Omzet (${rpt.txCount} trx)`), el('span', { class: 'val num' }, formatRupiah(rpt.grossSales))),
-      el('div', { class: 'stat-tile' }, el('span', { class: 'lbl' }, 'Laba Kotor (ex-HPP & PPN)'), el('span', { class: 'val num' }, formatRupiah(rpt.grossProfit))),
-      el('div', { class: 'stat-tile' }, el('span', { class: 'lbl' }, 'Total Pengeluaran'), el('span', { class: 'val num text-danger' }, formatRupiah(rpt.totalExpenses))),
+    clear(kpiGrid);
+    kpiGrid.append(
+      buildKpiTile({
+        label: `Omzet (${rpt.txCount} trx)`,
+        value: formatRupiah(rpt.grossSales),
+        sub: `${rpt.txCount} Transaksi · Penjualan kotor`,
+        icon: 'dollar',
+        tone: 'primary',
+      }),
+      buildKpiTile({
+        label: 'Laba Kotor (ex-HPP & PPN)',
+        value: formatRupiah(rpt.grossProfit),
+        sub: `Margin ${marginPct}% sebelum biaya`,
+        icon: 'trendUp',
+        tone: 'emerald',
+      }),
+      buildKpiTile({
+        label: 'Total Pengeluaran',
+        value: formatRupiah(rpt.totalExpenses),
+        sub: `${filteredExp.length} Catatan biaya operasional`,
+        icon: 'wallet',
+        tone: filteredExp.length ? 'danger' : 'amber',
+      }),
+      buildKpiTile({
+        label: 'Void & Diskon',
+        value: formatRupiah(rpt.totalDiscount),
+        sub: `${rpt.voidCount} transaksi void pada periode ini`,
+        icon: 'receipt',
+        tone: rpt.voidCount ? 'danger' : 'amber',
+      })
+    );
+
+    clear(summaryTableCard);
+    summaryTableCard.appendChild(
       el(
         'div',
-        { class: 'stat-tile' },
-        el('span', { class: 'lbl' }, 'Laba Bersih (est.)'),
-        el('span', { class: `val num ${rpt.netProfit < 0 ? 'text-danger' : 'text-success'}` }, formatRupiah(rpt.netProfit))
+        { class: 'inv-table-scroll' },
+        el(
+          'table',
+          { class: 'inv-table rpt-recap-table num' },
+          el(
+            'thead',
+            null,
+            el(
+              'tr',
+              null,
+              el('th', null, 'Periode'),
+              el('th', null, 'Total Transaksi'),
+              el('th', null, 'Minuman'),
+              el('th', null, 'Makanan & Paket'),
+              el('th', null, 'Total Omset (Kotor)'),
+              el('th', null, 'Total Biaya Operasional'),
+              el('th', null, 'Estimasi Laba Bersih')
+            )
+          ),
+          el(
+            'tbody',
+            null,
+            el(
+              'tr',
+              null,
+              el('td', null, el('strong', null, formatSummaryPeriodLabel(period))),
+              el('td', null, `${rpt.txCount} Transaksi`),
+              el(
+                'td',
+                null,
+                el(
+                  'span',
+                  { class: 'rpt-cat-inline' },
+                  el('span', { class: 'rpt-cat-tag is-drink' }, 'MINUMAN'),
+                  el('strong', null, formatRupiah(catSplit.drinkRev)),
+                  el('span', { class: 'rpt-cat-qty' }, `(${catSplit.drinkQty} item)`)
+                )
+              ),
+              el(
+                'td',
+                null,
+                el(
+                  'span',
+                  { class: 'rpt-cat-inline' },
+                  el('span', { class: 'rpt-cat-tag is-food' }, 'MAKANAN'),
+                  el('strong', null, formatRupiah(catSplit.foodRev)),
+                  el('span', { class: 'rpt-cat-qty' }, `(${catSplit.foodQty} item)`)
+                )
+              ),
+              el('td', null, el('strong', null, formatRupiah(rpt.grossSales))),
+              el('td', null, el('strong', { class: 'text-danger' }, rpt.totalExpenses > 0 ? `-${formatRupiah(rpt.totalExpenses)}` : 'Rp 0')),
+              el('td', null, el('strong', { class: rpt.netProfit < 0 ? 'text-danger' : 'text-success' }, formatRupiah(rpt.netProfit)))
+            )
+          )
+        )
       )
     );
 
@@ -279,88 +387,104 @@ export function mountLaporan(host) {
         el('h3', null, 'Grafik Omzet Harian'),
         el('span', { class: 'badge badge-muted num' }, `${rpt.voidCount} void · Diskon ${formatRupiah(rpt.totalDiscount)}`)
       ),
-      buildDailySvgChart(rpt.dailySales)
+      rpt.dailySales.length
+        ? buildDailySvgChart(rpt.dailySales)
+        : el('div', { class: 'rpt-soft-empty' }, buildDailySvgChart(rpt.dailySales))
     );
-
-    // Payment method breakdown + Top 5 products
-    const methodRows = ['Tunai', 'QRIS', 'Debit'].map((m) =>
-      el('div', { class: 'data-row' }, el('span', null, m), el('strong', { class: 'num' }, formatRupiah(rpt.byMethod[m] || 0)))
-    );
-    const methodCard = el(
-      'div',
-      { class: 'report-card' },
-      el('div', { class: 'report-card-head' }, el('h3', null, 'Metode Pembayaran')),
-      el('div', { class: 'list-surface' }, ...methodRows)
-    );
-
-    const topRows = rpt.topProducts.length
-      ? rpt.topProducts.map((p, idx) =>
-          el(
-            'div',
-            { class: 'data-row' },
-            el('div', { class: 'data-row-main' }, el('strong', null, `${idx + 1}. ${p.name}`), el('span', { class: 'data-row-sub num' }, `${p.qty} terjual`)),
-            el('strong', { class: 'num' }, formatRupiah(p.revenue))
-          )
-        )
-      : [el('div', { class: 'empty-state' }, el('p', null, 'Belum ada penjualan produk pada periode ini.'))];
-
-    const topCard = el(
-      'div',
-      { class: 'report-card' },
-      el('div', { class: 'report-card-head' }, el('h3', null, 'Produk Terlaris')),
-      el('div', { class: 'list-surface' }, ...topRows)
-    );
-
-    clear(splitGrid);
-    splitGrid.append(methodCard, topCard);
 
     // Shift variance audit table
-    const shiftRows = filteredShifts.length
-      ? filteredShifts.slice(0, 20).map((s) => {
-          const isOpen = s.status === 'open';
-          const badgeClass = isOpen
-            ? 'badge-primary'
-            : s.variance === 0
-              ? 'badge-success'
-              : s.variance < 0
-                ? 'badge-danger'
-                : 'badge-warning';
-          const badgeLabel = isOpen
-            ? 'AKTIF'
-            : s.variance === 0
-              ? 'PAS'
-              : `Selisih ${s.variance > 0 ? '+' : ''}${formatRupiah(s.variance)}`;
-
-          return el(
-            'div',
-            { class: 'data-row' },
-            el(
-              'div',
-              { class: 'data-row-main' },
-              el('div', { class: 'data-row-title' }, s.cashier_name, el('span', { class: `badge ${badgeClass} num` }, badgeLabel)),
-              el(
-                'div',
-                { class: 'data-row-sub num' },
-                isOpen
-                  ? `Dibuka ${formatDateTime(s.opened_at)} · Kas awal ${formatRupiah(s.opening_cash)}`
-                  : `${formatDateTime(s.opened_at)} – ${formatDateTime(s.closed_at)} · Fisik ${formatRupiah(s.actual_cash)} / Ekspektasi ${formatRupiah(s.expected_cash)}`
-              )
-            ),
-            !isOpen
-              ? el(
-                  'button',
-                  { type: 'button', class: 'btn btn-secondary btn-sm', onClick: () => showShiftRecapModal(s) },
-                  'Detail'
-                )
-              : null
-          );
-        })
-      : [el('div', { class: 'empty-state' }, el('p', null, 'Belum ada riwayat shift kasir pada periode ini.'))];
-
     clear(shiftsCard);
     shiftsCard.append(
-      el('div', { class: 'report-card-head' }, el('h3', null, 'Riwayat Shift & Selisih Kas Laci')),
-      el('div', { class: 'list-surface' }, ...shiftRows)
+      el(
+        'div',
+        { class: 'report-card-head' },
+        el('h3', null, 'Riwayat Shift & Selisih Kas Laci'),
+        el('span', { class: 'badge badge-muted num' }, `${filteredShifts.length} Shift`)
+      ),
+      filteredShifts.length
+        ? el(
+            'div',
+            { class: 'rpt-shift-table-wrap' },
+            el(
+              'table',
+              { class: 'inv-table rpt-shift-table num' },
+              el(
+                'thead',
+                null,
+                el('tr', null, el('th', null, 'Shift'), el('th', null, 'Kasir'), el('th', null, 'Setoran'), el('th', null, 'Selisih'))
+              ),
+              el(
+                'tbody',
+                null,
+                ...filteredShifts.slice(0, 20).map((s) => {
+                  const isOpen = s.status === 'open';
+                  const badgeClass = isOpen
+                    ? 'badge-primary'
+                    : s.variance === 0
+                      ? 'badge-success'
+                      : s.variance < 0
+                        ? 'badge-danger'
+                        : 'badge-warning';
+                  const badgeLabel = isOpen
+                    ? 'AKTIF'
+                    : s.variance === 0
+                      ? 'PAS'
+                      : `${s.variance > 0 ? '+' : ''}${formatRupiah(s.variance)}`;
+                  return el(
+                    'tr',
+                    {
+                      class: !isOpen ? 'rpt-shift-row-click' : '',
+                      onClick: !isOpen ? () => showShiftRecapModal(s) : null,
+                    },
+                    el('td', null, formatDateTime(s.opened_at)),
+                    el('td', null, el('strong', null, s.cashier_name)),
+                    el('td', null, isOpen ? formatRupiah(s.opening_cash || 0) : formatRupiah(s.actual_cash ?? 0)),
+                    el('td', null, el('span', { class: `badge ${badgeClass} num` }, badgeLabel))
+                  );
+                })
+              )
+            )
+          )
+        : el(
+            'div',
+            { class: 'rpt-shift-table-wrap' },
+            el(
+              'table',
+              { class: 'inv-table rpt-shift-table' },
+              el('thead', null, el('tr', null, el('th', null, 'Shift'), el('th', null, 'Kasir'), el('th', null, 'Setoran'), el('th', null, 'Selisih'))),
+              el('tbody', null, el('tr', null, el('td', { colspan: '4', class: 'text-center rpt-empty-cell' }, 'Belum ada riwayat shift yang ditutup pada periode ini.')))
+            )
+          )
+    );
+
+    // Top 5 products
+    clear(topCard);
+    topCard.append(
+      el(
+        'div',
+        { class: 'report-card-head' },
+        el('h3', null, 'Produk Terlaris'),
+        el('span', { class: 'field-hint' }, 'Top 5')
+      ),
+      rpt.topProducts.length
+        ? el(
+            'div',
+            { class: 'list-surface' },
+            ...rpt.topProducts.map((p, idx) =>
+              el(
+                'div',
+                { class: 'data-row' },
+                el('div', { class: 'data-row-main' }, el('strong', null, `${idx + 1}. ${p.name}`), el('span', { class: 'data-row-sub num' }, `${p.qty} terjual`)),
+                el('strong', { class: 'num' }, formatRupiah(p.revenue))
+              )
+            )
+          )
+        : el(
+            'div',
+            { class: 'rpt-soft-empty is-compact' },
+            svgIcon('box'),
+            el('p', null, 'Belum ada penjualan produk pada periode ini.')
+          )
     );
   }
 

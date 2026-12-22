@@ -1,4 +1,4 @@
-// Shared utilities: formatting, safe DOM builder, Web Crypto PIN hashing, image resize.
+// Shared utilities: formatting, safe DOM builder, Web Crypto password hashing, image resize.
 
 export function formatRupiah(num) {
   const n = Math.round(Number(num) || 0);
@@ -42,6 +42,31 @@ export function formatClockWIB(date = new Date()) {
   const mm = String(date.getMinutes()).padStart(2, '0');
   const ss = String(date.getSeconds()).padStart(2, '0');
   return `${hh}:${mm}:${ss} WIB`;
+}
+
+export function formatLongDateID(date = new Date()) {
+  return date.toLocaleDateString('id-ID', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+}
+
+export function formatCompactRupiah(num) {
+  const n = Math.round(Number(num) || 0);
+  if (n === 0) return '0';
+  const abs = Math.abs(n);
+  const sign = n < 0 ? '-' : '';
+  if (abs >= 1_000_000) {
+    const val = (abs / 1_000_000).toFixed(abs % 1_000_000 === 0 ? 0 : 1).replace('.', ',');
+    return `${sign}${val}jt`;
+  }
+  if (abs >= 1_000) {
+    const val = Math.round(abs / 1_000);
+    return `${sign}${val}rb`;
+  }
+  return `${sign}${abs}`;
 }
 
 // Safe DOM builder: strings are always inserted as TextNodes (prevents XSS structurally).
@@ -88,15 +113,15 @@ function hexToBytes(hex) {
   return out;
 }
 
-// PBKDF2-SHA256 PIN hashing via native Web Crypto API (works in Capacitor HTTPS, localhost, and Node 20+).
-export async function hashPin(pin, saltHex = null) {
+// PBKDF2-SHA256 password hashing via native Web Crypto API (works in Capacitor HTTPS, localhost, and Node 20+).
+export async function hashPassword(password, saltHex = null) {
   const subtle = globalThis.crypto?.subtle;
   if (!subtle) {
     throw new Error('Web Crypto API tidak tersedia. Jalankan lewat HTTPS atau localhost.');
   }
   const saltBytes = saltHex ? hexToBytes(saltHex) : globalThis.crypto.getRandomValues(new Uint8Array(16));
   const enc = new TextEncoder();
-  const keyMaterial = await subtle.importKey('raw', enc.encode(String(pin)), 'PBKDF2', false, ['deriveBits']);
+  const keyMaterial = await subtle.importKey('raw', enc.encode(String(password)), 'PBKDF2', false, ['deriveBits']);
   const derived = await subtle.deriveBits(
     { name: 'PBKDF2', salt: saltBytes, iterations: 100000, hash: 'SHA-256' },
     keyMaterial,
@@ -108,8 +133,9 @@ export async function hashPin(pin, saltHex = null) {
   };
 }
 
-export async function verifyPinHash(pin, saltHex, expectedHash) {
-  const { hash } = await hashPin(pin, saltHex);
+export async function verifyPasswordHash(password, saltHex, expectedHash) {
+  if (!saltHex || !expectedHash) return false;
+  const { hash } = await hashPassword(password, saltHex);
   if (hash.length !== expectedHash.length) return false;
   let diff = 0;
   for (let i = 0; i < hash.length; i++) {

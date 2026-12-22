@@ -33,7 +33,7 @@ export function buildEscPosReceipt(tx, storeInput = {}, paperSize = '58') {
   const width = paperSize === '80' ? 48 : 32;
   const dash = '-'.repeat(width);
   const dbl = '='.repeat(width);
-  const storeName = (typeof storeInput === 'string' ? storeInput : storeInput?.name) || 'TOKO SUMBER REZEKI';
+  const storeName = 'UMAMI RICE BOWL';
   const storeAddr = typeof storeInput === 'object' ? storeInput?.address || '' : '';
   const storePhone = typeof storeInput === 'object' ? storeInput?.phone || '' : '';
 
@@ -62,6 +62,8 @@ export function buildEscPosReceipt(tx, storeInput = {}, paperSize = '58') {
   line(padLR('No. Struk', tx.invoice_no, width));
   line(padLR('Tanggal', formatDateTime(tx.created_at), width));
   line(padLR('Kasir', tx.cashier_name, width));
+  if (tx.table_no) line(padLR('Meja', tx.table_no, width));
+  if (tx.customer_name) line(padLR('Pelanggan', tx.customer_name, width));
   line(padLR('Metode', tx.payment_method, width));
   line(dash);
 
@@ -69,6 +71,7 @@ export function buildEscPosReceipt(tx, storeInput = {}, paperSize = '58') {
     line(item.name);
     line(padLR(` ${item.qty} x ${formatRupiah(item.price)}`, formatRupiah(item.lineTotal), width));
   }
+  if (tx.order_note) line(`Catatan: ${tx.order_note}`);
 
   line(dash);
   line(padLR('Subtotal', formatRupiah(tx.subtotal), width));

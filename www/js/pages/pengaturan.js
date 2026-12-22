@@ -1,4 +1,4 @@
-// Halaman Pengaturan: Printer Thermal BT, Info Toko (Admin), Kelola Akun & PIN (Admin), Backup/Restore JSON (Admin).
+// Halaman Pengaturan: Printer Thermal BT, Info Toko (Admin), Kelola Akun & Password (Admin), Backup/Restore JSON (Admin).
 
 import {
   createUserAccount,
@@ -8,7 +8,7 @@ import {
   importBackup,
   saveStoreSettings,
   toggleUserActive,
-  updateUserPin,
+  updateUserPassword,
 } from '../db.js';
 import { getUser, isAdmin } from '../auth.js';
 import {
@@ -18,12 +18,12 @@ import {
   isBluetoothSupported,
   printTestPage,
 } from '../printer.js';
-import { clear, el, resizeImageFile } from '../utils.js';
-import { openModal, svgIcon, toast } from '../ui.js';
+import { clear, el } from '../utils.js';
+import { createPasswordField, openModal, svgIcon, toast } from '../ui.js';
 
 export function mountPengaturan(host, { onStoreUpdated = null } = {}) {
   const admin = isAdmin();
-  let storeInfo = { name: 'Toko Sumber Rezeki', address: 'Jl. Utama No. 1', phone: '', ppnActive: true, stockEnabled: false, logo: '' };
+  let storeInfo = { name: 'UMAMI Rice Bowl', address: 'Jl. Utama No. 1', phone: '', ppnActive: true, stockEnabled: false, logo: '' };
   let users = [];
 
   const page = el('section', { class: 'page-scroll', 'aria-label': 'Pengaturan aplikasi' });
@@ -32,16 +32,31 @@ export function mountPengaturan(host, { onStoreUpdated = null } = {}) {
 
   function render() {
     clear(page);
-    page.appendChild(buildPrinterSection());
     if (admin) {
-      page.append(buildStoreSection(), buildUsersSection(), buildBackupSection());
+      page.appendChild(
+        el(
+          'div',
+          { class: 'settings-grid' },
+          el('div', { class: 'settings-col' }, buildStoreSection(), buildPrinterSection()),
+          el('div', { class: 'settings-col' }, buildUsersSection(), buildBackupSection())
+        )
+      );
     } else {
       page.appendChild(
         el(
           'div',
-          { class: 'report-card' },
-          el('div', { class: 'row-inline' }, svgIcon('lock', 'icon-sm'), el('strong', null, 'Pengaturan Lanjutan Khusus Admin')),
-          el('p', { class: 'field-hint' }, 'Info toko, manajemen akun kasir/PIN, dan backup database hanya dapat diakses oleh akun Admin.')
+          { class: 'settings-grid' },
+          el('div', { class: 'settings-col' }, buildPrinterSection()),
+          el(
+            'div',
+            { class: 'settings-col' },
+            el(
+              'div',
+              { class: 'report-card' },
+              el('div', { class: 'row-inline' }, svgIcon('lock', 'icon-sm'), el('strong', null, 'Pengaturan Lanjutan Khusus Admin')),
+              el('p', { class: 'field-hint' }, 'Info toko, manajemen akun petugas/password, dan backup database hanya dapat diakses oleh akun Admin.')
+            )
+          )
         )
       );
     }
@@ -145,52 +160,8 @@ export function mountPengaturan(host, { onStoreUpdated = null } = {}) {
   }
 
   function buildStoreSection() {
-    let logoData = storeInfo.logo || '';
-    const nameIn = el('input', { type: 'text', class: 'input', value: storeInfo.name || '' });
     const addrIn = el('input', { type: 'text', class: 'input', value: storeInfo.address || '' });
     const phoneIn = el('input', { type: 'tel', class: 'input num', value: storeInfo.phone || '', placeholder: '0812-xxxx-xxxx' });
-
-    const logoPreview = el('div', { class: 'photo-preview' });
-    const clearLogoBtn = el(
-      'button',
-      {
-        type: 'button',
-        class: 'btn btn-danger-soft btn-sm',
-        hidden: !logoData,
-        onClick: () => {
-          logoData = '';
-          renderLogoPreview();
-        },
-      },
-      svgIcon('trash', 'icon-sm'),
-      'Hapus'
-    );
-    function renderLogoPreview() {
-      clear(logoPreview);
-      logoPreview.appendChild(
-        logoData ? el('img', { src: logoData, alt: 'Preview logo usaha' }) : svgIcon('cart')
-      );
-      clearLogoBtn.hidden = !logoData;
-    }
-    renderLogoPreview();
-
-    const logoFileIn = el('input', {
-      type: 'file',
-      accept: 'image/png,image/jpeg,image/webp',
-      class: 'input file-input-compact',
-      'aria-label': 'Unggah logo usaha',
-    });
-    logoFileIn.addEventListener('change', async () => {
-      const f = logoFileIn.files?.[0];
-      logoFileIn.value = '';
-      if (!f) return;
-      try {
-        logoData = await resizeImageFile(f, 256, 0.85, true);
-        renderLogoPreview();
-      } catch (err) {
-        toast(err.message, 'error');
-      }
-    });
 
     let ppnOn = storeInfo.ppnActive !== false;
     let stockOn = Boolean(storeInfo.stockEnabled);
@@ -222,10 +193,10 @@ export function mountPengaturan(host, { onStoreUpdated = null } = {}) {
       saveBtn.disabled = true;
       try {
         storeInfo = await saveStoreSettings(
-          { name: nameIn.value, address: addrIn.value, phone: phoneIn.value, ppnActive: ppnOn, stockEnabled: stockOn, logo: logoData },
+          { address: addrIn.value, phone: phoneIn.value, ppnActive: ppnOn, stockEnabled: stockOn },
           getUser()
         );
-        toast('Informasi toko & logo diperbarui.', 'success');
+        toast('Informasi toko diperbarui.', 'success');
         if (onStoreUpdated) onStoreUpdated(storeInfo);
       } catch (err) {
         toast(err.message, 'error');
@@ -238,14 +209,6 @@ export function mountPengaturan(host, { onStoreUpdated = null } = {}) {
       'div',
       { class: 'report-card' },
       el('div', { class: 'report-card-head' }, el('h3', null, 'Informasi Toko & Mode Operasional')),
-      el(
-        'div',
-        { class: 'field' },
-        el('label', { class: 'field-label' }, 'Logo Usaha (tampil di Sidebar, Struk Kasir, & Laporan)'),
-        el('div', { class: 'photo-row' }, logoPreview, logoFileIn, clearLogoBtn),
-        el('div', { class: 'field-hint' }, 'Format PNG/JPG/WebP, disarankan persegi (1:1). Otomatis dikompres offline.')
-      ),
-      el('div', { class: 'field' }, el('label', { class: 'field-label' }, 'Nama Usaha / Toko'), nameIn),
       el(
         'div',
         { class: 'form-grid-2' },
@@ -297,7 +260,7 @@ export function mountPengaturan(host, { onStoreUpdated = null } = {}) {
         el(
           'div',
           { class: 'data-row-actions' },
-          el('button', { type: 'button', class: 'btn btn-secondary btn-sm', onClick: () => openResetPinModal(u) }, svgIcon('lock', 'icon-sm'), 'Ubah PIN'),
+          el('button', { type: 'button', class: 'btn btn-secondary btn-sm', onClick: () => openResetPasswordModal(u) }, svgIcon('lock', 'icon-sm'), 'Ubah Password'),
           !isSelf
             ? el(
                 'button',
@@ -324,8 +287,8 @@ export function mountPengaturan(host, { onStoreUpdated = null } = {}) {
     return el(
       'div',
       { class: 'report-card' },
-      el('div', { class: 'report-card-head' }, el('h3', null, 'Akun Kasir & Keamanan PIN'), addUserBtn),
-      el('p', { class: 'field-hint' }, 'Disarankan segera ubah PIN awal (Admin 123456 / Kasir 111111) sebelum dipakai operasional harian.'),
+      el('div', { class: 'report-card-head' }, el('h3', null, 'Akun Petugas & Password'), addUserBtn),
+      el('p', { class: 'field-hint' }, 'Disarankan segera ubah password awal (admin / 123456, kasir / 111111) sebelum dipakai operasional harian.'),
       el('div', { class: 'list-surface' }, ...rows)
     );
   }
@@ -386,16 +349,77 @@ export function mountPengaturan(host, { onStoreUpdated = null } = {}) {
     );
   }
 
+  function generateTempPassword(len = 8) {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+    const bytes = new Uint8Array(len);
+    crypto.getRandomValues(bytes);
+    return Array.from(bytes, (b) => chars[b % chars.length]).join('');
+  }
+
+  function buildPasswordTools(passWrap, passIn, confirmIn) {
+    const revealPass = () => {
+      const toggle = passWrap.querySelector('.input-toggle-btn');
+      if (passIn.type === 'password' && toggle) toggle.click();
+    };
+    const genBtn = el(
+      'button',
+      {
+        type: 'button',
+        class: 'btn btn-secondary btn-sm',
+        onClick: () => {
+          const pw = generateTempPassword();
+          passIn.value = pw;
+          confirmIn.value = pw;
+          revealPass();
+          toast('Password acak dibuat. Salin sebelum menyimpan.', 'info');
+        },
+      },
+      svgIcon('lock', 'icon-sm'),
+      'Buat Acak'
+    );
+    const copyBtn = el(
+      'button',
+      {
+        type: 'button',
+        class: 'btn btn-secondary btn-sm',
+        onClick: async () => {
+          if (!passIn.value) {
+            toast('Isi atau buat password terlebih dahulu.', 'error');
+            return;
+          }
+          try {
+            await navigator.clipboard.writeText(passIn.value);
+            toast('Password disalin ke clipboard.', 'success');
+          } catch {
+            revealPass();
+            passIn.select();
+            toast('Tidak dapat menyalin otomatis. Salin manual.', 'info');
+          }
+        },
+      },
+      svgIcon('copy', 'icon-sm'),
+      'Salin'
+    );
+    return el('div', { class: 'data-row-actions' }, genBtn, copyBtn);
+  }
+
   function openAddUserModal() {
     const nameIn = el('input', { type: 'text', class: 'input', placeholder: 'Contoh: Budi Santoso' });
-    const unameIn = el('input', { type: 'text', class: 'input', placeholder: 'Contoh: budi' });
+    const unameIn = el('input', { type: 'text', class: 'input', autocapitalize: 'none', spellcheck: 'false', placeholder: 'Contoh: budi' });
     const roleSel = el(
       'select',
       { class: 'select' },
       el('option', { value: 'kasir' }, 'Kasir'),
       el('option', { value: 'admin' }, 'Admin / Pemilik')
     );
-    const pinIn = el('input', { type: 'password', inputmode: 'numeric', maxlength: '6', class: 'input num', placeholder: '4–6 digit angka' });
+    const { wrap: passWrap, input: passIn } = createPasswordField({
+      placeholder: 'Minimal 6 karakter',
+      autocomplete: 'new-password',
+    });
+    const { wrap: confirmWrap, input: confirmIn } = createPasswordField({
+      placeholder: 'Ulangi password',
+      autocomplete: 'new-password',
+    });
     const errText = el('div', { class: 'field-error', role: 'alert', hidden: true });
     const saveBtn = el('button', { type: 'button', class: 'btn btn-primary' }, 'Buat Akun');
     const cancelBtn = el('button', { type: 'button', class: 'btn btn-secondary' }, 'Batal');
@@ -410,7 +434,9 @@ export function mountPengaturan(host, { onStoreUpdated = null } = {}) {
           el('div', { class: 'field' }, el('label', { class: 'field-label' }, 'Username'), unameIn),
           el('div', { class: 'field' }, el('label', { class: 'field-label' }, 'Role'), roleSel)
         ),
-        el('div', { class: 'field' }, el('label', { class: 'field-label' }, 'PIN (4–6 digit)'), pinIn),
+        el('div', { class: 'field' }, el('label', { class: 'field-label' }, 'Password (minimal 6 karakter)'), passWrap),
+        buildPasswordTools(passWrap, passIn, confirmIn),
+        el('div', { class: 'field' }, el('label', { class: 'field-label' }, 'Konfirmasi Password'), confirmWrap),
         errText,
       ],
       footerNodes: [cancelBtn, saveBtn],
@@ -418,9 +444,14 @@ export function mountPengaturan(host, { onStoreUpdated = null } = {}) {
     cancelBtn.addEventListener('click', () => close());
     saveBtn.addEventListener('click', async () => {
       errText.hidden = true;
+      if (passIn.value !== confirmIn.value) {
+        errText.textContent = 'Konfirmasi password tidak cocok.';
+        errText.hidden = false;
+        return;
+      }
       saveBtn.disabled = true;
       try {
-        await createUserAccount({ username: unameIn.value, name: nameIn.value, role: roleSel.value, pin: pinIn.value }, getUser());
+        await createUserAccount({ username: unameIn.value, name: nameIn.value, role: roleSel.value, password: passIn.value }, getUser());
         close();
         await load();
         toast('Akun baru berhasil dibuat.', 'success');
@@ -433,18 +464,25 @@ export function mountPengaturan(host, { onStoreUpdated = null } = {}) {
     setTimeout(() => nameIn.focus(), 40);
   }
 
-  function openResetPinModal(user) {
-    const pinIn = el('input', { type: 'password', inputmode: 'numeric', maxlength: '6', class: 'input num', placeholder: 'PIN baru (4–6 digit)' });
-    const confirmIn = el('input', { type: 'password', inputmode: 'numeric', maxlength: '6', class: 'input num', placeholder: 'Ulangi PIN baru' });
+  function openResetPasswordModal(user) {
+    const { wrap: passWrap, input: passIn } = createPasswordField({
+      placeholder: 'Password baru (minimal 6 karakter)',
+      autocomplete: 'new-password',
+    });
+    const { wrap: confirmWrap, input: confirmIn } = createPasswordField({
+      placeholder: 'Ulangi password baru',
+      autocomplete: 'new-password',
+    });
     const errText = el('div', { class: 'field-error', role: 'alert', hidden: true });
-    const saveBtn = el('button', { type: 'button', class: 'btn btn-primary' }, 'Simpan PIN');
+    const saveBtn = el('button', { type: 'button', class: 'btn btn-primary' }, 'Simpan Password');
     const cancelBtn = el('button', { type: 'button', class: 'btn btn-secondary' }, 'Batal');
 
     const { close } = openModal({
-      title: `Ubah PIN — ${user.name}`,
+      title: `Ubah Password: ${user.name}`,
       bodyNodes: [
-        el('div', { class: 'field' }, el('label', { class: 'field-label' }, 'PIN Baru'), pinIn),
-        el('div', { class: 'field' }, el('label', { class: 'field-label' }, 'Konfirmasi PIN Baru'), confirmIn),
+        el('div', { class: 'field' }, el('label', { class: 'field-label' }, 'Password Baru'), passWrap),
+        buildPasswordTools(passWrap, passIn, confirmIn),
+        el('div', { class: 'field' }, el('label', { class: 'field-label' }, 'Konfirmasi Password Baru'), confirmWrap),
         errText,
       ],
       footerNodes: [cancelBtn, saveBtn],
@@ -452,23 +490,23 @@ export function mountPengaturan(host, { onStoreUpdated = null } = {}) {
     cancelBtn.addEventListener('click', () => close());
     saveBtn.addEventListener('click', async () => {
       errText.hidden = true;
-      if (pinIn.value !== confirmIn.value) {
-        errText.textContent = 'Konfirmasi PIN tidak cocok.';
+      if (passIn.value !== confirmIn.value) {
+        errText.textContent = 'Konfirmasi password tidak cocok.';
         errText.hidden = false;
         return;
       }
       saveBtn.disabled = true;
       try {
-        await updateUserPin(user.id, pinIn.value, getUser());
+        await updateUserPassword(user.id, passIn.value, getUser());
         close();
-        toast(`PIN untuk ${user.name} berhasil diubah.`, 'success');
+        toast(`Password untuk ${user.name} berhasil diubah.`, 'success');
       } catch (err) {
         errText.textContent = err.message;
         errText.hidden = false;
         saveBtn.disabled = false;
       }
     });
-    setTimeout(() => pinIn.focus(), 40);
+    setTimeout(() => passIn.focus(), 40);
   }
 
   function confirmRestore(payload) {

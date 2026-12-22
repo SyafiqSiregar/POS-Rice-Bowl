@@ -1,14 +1,17 @@
 // Halaman Pengeluaran: catat biaya operasional (Kas Laci otomatis memotong ekspektasi kas shift aktif; Non-Tunai tidak).
 
-import { addExpense, deleteExpense, getActiveExpenses, getOpenShift } from '../db.js';
+import { addExpense, deleteExpense, getActiveExpenses, getMeta, getOpenShift, logAudit } from '../db.js';
 import { getUser, isAdmin } from '../auth.js';
 import { clear, el, formatDateTime, formatRupiah, parseRupiah } from '../utils.js';
 import { openModal, svgIcon, toast } from '../ui.js';
+import { downloadExpenseExcel, exportExpensePdf } from '../report-export.js';
 
 const EXPENSE_CATEGORIES = ['Belanja Bahan', 'Kemasan / Plastik', 'Listrik & Air', 'Gaji / Upah', 'Operasional', 'Lainnya'];
 
 export function mountPengeluaran(host) {
   let expenses = [];
+  let filteredExpenses = [];
+  let storeInfo = { name: 'UMAMI Rice Bowl', address: '', phone: '', logo: '' };
   let sourceFilter = 'all';
   let query = '';
   const admin = isAdmin();
@@ -24,6 +27,54 @@ export function mountPengeluaran(host) {
     { type: 'button', class: 'btn btn-primary', onClick: openAddModal },
     svgIcon('plus', 'icon-sm'),
     'Catat Pengeluaran'
+  );
+  function buildExportParams() {
+    const srcLabel = sourceFilter === 'all' ? 'Semua Sumber' : sourceFilter;
+    const filterLabel = query.trim() ? `${srcLabel} · "${query.trim()}"` : srcLabel;
+    return {
+      storeInfo,
+      filterLabel,
+      expenses: filteredExpenses,
+      actorName: getUser()?.name || 'Petugas',
+      actorRole: getUser()?.role || '',
+    };
+  }
+  const excelBtn = el(
+    'button',
+    {
+      type: 'button',
+      class: 'btn btn-secondary btn-sm',
+      onClick: async () => {
+        const params = buildExportParams();
+        downloadExpenseExcel(params);
+        await logAudit({
+          action: 'EXPENSE_EXPORT',
+          actor: getUser(),
+          detail: `Ekspor laporan pengeluaran Excel (${params.filterLabel}, ${params.expenses.length} catatan)`,
+        });
+        toast('Laporan pengeluaran Excel (.xls) diunduh.', 'success');
+      },
+    },
+    svgIcon('download', 'icon-sm'),
+    'Export Excel'
+  );
+  const pdfBtn = el(
+    'button',
+    {
+      type: 'button',
+      class: 'btn btn-secondary btn-sm',
+      onClick: async () => {
+        const params = buildExportParams();
+        await logAudit({
+          action: 'EXPENSE_EXPORT',
+          actor: getUser(),
+          detail: `Cetak / ekspor laporan pengeluaran PDF (${params.filterLabel}, ${params.expenses.length} catatan)`,
+        });
+        exportExpensePdf(params);
+      },
+    },
+    svgIcon('printer', 'icon-sm'),
+    'Export PDF'
   );
   const filterRow = el(
     'div',
@@ -55,7 +106,7 @@ export function mountPengeluaran(host) {
     'section',
     { class: 'page-scroll', 'aria-label': 'Pengeluaran operasional' },
     el('div', { class: 'toolbar' }, el('div', { class: 'search-wrap' }, svgIcon('search'), searchInput), addBtn),
-    filterRow,
+    el('div', { class: 'report-toolbar' }, filterRow, el('div', { class: 'data-row-actions' }, excelBtn, pdfBtn)),
     summaryStrip,
     listSurface
   );
@@ -86,6 +137,7 @@ export function mountPengeluaran(host) {
       if (!q) return true;
       return e.title.toLowerCase().includes(q) || e.category.toLowerCase().includes(q) || e.actor_name.toLowerCase().includes(q);
     });
+    filteredExpenses = filtered;
 
     clear(listSurface);
     if (!filtered.length) {
@@ -242,7 +294,9 @@ export function mountPengeluaran(host) {
   });
 
   async function load() {
-    expenses = await getActiveExpenses();
+    const [list, meta] = await Promise.all([getActiveExpenses(), getMeta('store')]);
+    expenses = list;
+    if (meta?.name) storeInfo = meta;
     render();
   }
   load();

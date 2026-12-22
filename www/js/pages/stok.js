@@ -1,14 +1,25 @@
 // Halaman Menu / Barang & Stok: mendukung Mode Resto (stok opsional + switch cepat Tersedia/Habis) & Mode Toko (stok angka).
 
-import { adjustStock, deleteProduct, getActiveProducts, getMeta, saveProduct, toggleProductAvailable } from '../db.js';
+import {
+  adjustStock,
+  deleteProduct,
+  getActiveIngredients,
+  getActiveProducts,
+  getMeta,
+  saveProduct,
+  toggleProductAvailable,
+} from '../db.js';
+import { calculateRecipeCost, evaluateMenuAvailability, normalizeRecipe } from '../inventory.js';
+import { openRecipeEditorModal } from '../inventory-modals.js';
 import { getUser, isAdmin } from '../auth.js';
 import { clear, el, formatRupiah, resizeImageFile } from '../utils.js';
 import { openModal, svgIcon, toast } from '../ui.js';
 
 const PRODUCT_CATEGORIES = ['Paket', 'Ayam Goreng', 'Makanan', 'Minuman', 'Tambahan', 'Sembako', 'Lainnya'];
 
-export function mountStok(host) {
+export function mountStok(host, { onNavigate = null, onInventoryChanged = null } = {}) {
   let products = [];
+  let ingredients = [];
   let stockEnabled = false;
   let query = '';
 
@@ -84,18 +95,32 @@ export function mountStok(host) {
       return;
     }
 
+    const ingMap = new Map(ingredients.map((i) => [i.id, i]));
     for (const p of filtered) {
       const tracked = stockEnabled && p.trackStock !== false;
       const isAvailable = p.available !== false;
+      const recipe = normalizeRecipe(p.recipe);
+      const recipeCount = recipe.length;
+      const avail = evaluateMenuAvailability(p, ingredients);
       const statusBadge = !isAvailable
         ? el('span', { class: 'badge badge-danger' }, 'Habis')
-        : !tracked
-          ? el('span', { class: 'badge badge-success' }, 'Tersedia')
-          : p.stock <= 0
-            ? el('span', { class: 'badge badge-danger num' }, 'Stok Habis')
-            : p.stock <= 5
-              ? el('span', { class: 'badge badge-warning num' }, `Stok ${p.stock}`)
-              : el('span', { class: 'badge badge-success num' }, `Stok ${p.stock}`);
+        : avail.tracked && avail.status === 'out'
+          ? el('span', { class: 'badge badge-danger' }, 'Bahan Habis')
+          : !tracked
+            ? el('span', { class: 'badge badge-success' }, 'Tersedia')
+            : p.stock <= 0
+              ? el('span', { class: 'badge badge-danger num' }, 'Stok Habis')
+              : p.stock <= 5
+                ? el('span', { class: 'badge badge-warning num' }, `Stok ${p.stock}`)
+                : el('span', { class: 'badge badge-success num' }, `Stok ${p.stock}`);
+      const recipeBadge =
+        recipeCount > 0
+          ? el(
+              'span',
+              { class: `menu-bom-pill num ${avail.status === 'out' ? 'is-out' : avail.status === 'low' ? 'is-low' : ''}` },
+              avail.status === 'out' ? `${recipeCount} bahan · Habis` : `${recipeCount} bahan · ~${avail.maxPortions} porsi`
+            )
+          : el('span', { class: 'menu-bom-pill is-empty' }, 'Belum diatur');
 
       const availBtn = el(
         'button',
@@ -119,6 +144,31 @@ export function mountStok(host) {
         'div',
         { class: 'data-row-actions' },
         availBtn,
+        admin
+          ? el(
+              'button',
+              {
+                type: 'button',
+                class: 'btn btn-secondary btn-sm',
+                onClick: () =>
+                  openRecipeEditorModal(p, ingredients, {
+                    onSaved: async () => {
+                      await load();
+                      if (onInventoryChanged) onInventoryChanged();
+                    },
+                  }),
+              },
+              svgIcon('layers', 'icon-sm'),
+              'Resep'
+            )
+          : recipeCount > 0
+            ? el(
+                'button',
+                { type: 'button', class: 'btn btn-secondary btn-sm', onClick: () => openRecipeSummaryModal(p, ingMap) },
+                svgIcon('layers', 'icon-sm'),
+                'Resep'
+              )
+            : null,
         admin && tracked
           ? el(
               'button',
@@ -156,7 +206,8 @@ export function mountStok(host) {
           el(
             'div',
             { class: 'data-row-main' },
-            el('div', { class: 'data-row-title' }, p.name, el('span', { class: 'badge badge-muted' }, p.category), statusBadge),
+            el('div', { class: 'data-row-title' }, p.name),
+            el('div', { class: 'data-row-badges' }, el('span', { class: 'badge badge-muted' }, p.category), statusBadge, recipeBadge),
             el(
               'div',
               { class: 'data-row-sub num' },
@@ -256,6 +307,7 @@ export function mountStok(host) {
           el('label', { class: 'field-label' }, 'Foto Produk (opsional, dikompres offline)'),
           el('div', { class: 'photo-row' }, photoPreview, fileIn)
         ),
+        el('p', { class: 'field-hint' }, 'Komposisi bahan baku & takaran per porsi diatur terpisah di menu Bahan Baku.'),
         errText,
       ],
       footerNodes: [cancelBtn, saveBtn],
@@ -292,6 +344,62 @@ export function mountStok(host) {
     setTimeout(() => nameIn.focus(), 40);
   }
 
+  function openRecipeSummaryModal(prod, ingMap) {
+    const recipe = normalizeRecipe(prod.recipe);
+    const estHpp = calculateRecipeCost(recipe, ingredients);
+    const avail = evaluateMenuAvailability(prod, ingredients);
+    const rows = recipe.map((r) => {
+      const ing = ingMap.get(r.ingredientId);
+      const availText = ing ? `${ing.stock.toLocaleString('id-ID')} ${ing.unit}` : 'Bahan nonaktif';
+      return el(
+        'div',
+        { class: 'data-row' },
+        el(
+          'div',
+          { class: 'data-row-main' },
+          el('div', { class: 'data-row-title' }, ing ? ing.name : 'Bahan tidak ditemukan'),
+          el('div', { class: 'data-row-sub num' }, `Sisa stok: ${availText}`)
+        ),
+        el('strong', { class: 'num' }, `${r.qty} ${ing?.unit || ''}`)
+      );
+    });
+    const closeBtn = el('button', { type: 'button', class: 'btn btn-secondary' }, 'Tutup');
+    const goBtn = onNavigate
+      ? el(
+          'button',
+          {
+            type: 'button',
+            class: 'btn btn-primary',
+            onClick: () => {
+              close();
+              onNavigate('bahan', { initialTab: 'recipes' });
+            },
+          },
+          svgIcon('layers', 'icon-sm'),
+          'Buka Tab Resep'
+        )
+      : null;
+
+    const { close } = openModal({
+      title: `Komposisi Bahan: ${prod.name}`,
+      bodyNodes: [
+        el(
+          'div',
+          { class: 'row-inline' },
+          el(
+            'span',
+            { class: `badge ${avail.status === 'out' ? 'badge-danger' : 'badge-success'} num` },
+            avail.status === 'out' ? 'Bahan Habis (0 porsi)' : `Estimasi: ~${avail.maxPortions} porsi`
+          ),
+          estHpp > 0 ? el('span', { class: 'badge badge-muted num' }, `Estimasi HPP: ${formatRupiah(estHpp)}`) : null
+        ),
+        el('div', { class: 'list-surface' }, ...rows),
+      ],
+      footerNodes: [closeBtn, goBtn].filter(Boolean),
+    });
+    closeBtn.addEventListener('click', () => close());
+  }
+
   function openAdjustModal(prod) {
     const modeSel = el(
       'select',
@@ -307,7 +415,7 @@ export function mountStok(host) {
     const cancelBtn = el('button', { type: 'button', class: 'btn btn-secondary' }, 'Batal');
 
     const { close } = openModal({
-      title: `Penyesuaian Stok — ${prod.name}`,
+      title: `Penyesuaian Stok: ${prod.name}`,
       bodyNodes: [
         el('div', { class: 'badge badge-primary num' }, `Stok saat ini: ${prod.stock}`),
         el('div', { class: 'field' }, el('label', { class: 'field-label' }, 'Tipe Penyesuaian'), modeSel),
@@ -376,8 +484,9 @@ export function mountStok(host) {
   });
 
   async function load() {
-    const [list, meta] = await Promise.all([getActiveProducts(), getMeta('store')]);
+    const [list, ings, meta] = await Promise.all([getActiveProducts(), getActiveIngredients(), getMeta('store')]);
     products = list;
+    ingredients = ings;
     stockEnabled = Boolean(meta?.stockEnabled);
     render();
   }
