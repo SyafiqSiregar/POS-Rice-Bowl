@@ -1,6 +1,6 @@
 // Products, raw ingredients (Bahan Baku), BOM recipes, and stock mutation repositories.
 import { nowISO, uuid } from '../utils.js';
-import { normalizeIngredient, normalizeRecipe, roundQty, STOCK_LOG_MAX, makeStockLogEntry } from '../inventory.js';
+import { calculateRecipeCost, normalizeIngredient, normalizeRecipe, roundQty, STOCK_LOG_MAX, makeStockLogEntry } from '../inventory.js';
 import { getAll, makeAuditEntry, openDB, reqPromise, trimStockLogsInTx, txDone } from './core.js';
 
 export async function getActiveProducts() {
@@ -179,8 +179,7 @@ export async function saveIngredient(data, actor) {
 
   const db = await openDB();
   const hasUsageSync = Array.isArray(data.menuUsages);
-  const stores = hasUsageSync ? ['ingredients', 'products', 'audit_logs'] : ['ingredients', 'audit_logs'];
-  const tx = db.transaction(stores, 'readwrite');
+  const tx = db.transaction(['ingredients', 'products', 'audit_logs'], 'readwrite');
   const ingStore = tx.objectStore('ingredients');
   const existing = data.id ? await reqPromise(ingStore.get(data.id)) : null;
   const ts = nowISO();
@@ -198,25 +197,47 @@ export async function saveIngredient(data, actor) {
 
   ingStore.put(normalized);
 
-  if (hasUsageSync) {
+  const unitCostChanged = existing && existing.unitCost !== normalized.unitCost;
+  if (hasUsageSync || unitCostChanged) {
     const usageMap = new Map();
-    for (const u of data.menuUsages) {
-      const pid = String(u?.productId || '').trim();
-      const qty = roundQty(u?.qty);
-      if (pid && qty > 0) usageMap.set(pid, qty);
+    if (hasUsageSync) {
+      for (const u of data.menuUsages) {
+        const pid = String(u?.productId || '').trim();
+        const qty = roundQty(u?.qty);
+        if (pid && qty > 0) usageMap.set(pid, qty);
+      }
     }
+    const [allIngredients, allProducts] = await Promise.all([
+      reqPromise(ingStore.getAll()),
+      reqPromise(tx.objectStore('products').getAll()),
+    ]);
+    const latestIngredients = allIngredients.map((i) => (i.id === normalized.id ? normalized : i));
     const prodStore = tx.objectStore('products');
-    const allProducts = await reqPromise(prodStore.getAll());
+
     for (const p of allProducts) {
       if (p.active === false) continue;
-      const prevRecipe = normalizeRecipe(p.recipe);
-      const prevEntry = prevRecipe.find((r) => r.ingredientId === normalized.id);
-      const nextQty = usageMap.get(p.id) || 0;
-      const same = (!prevEntry && nextQty === 0) || (prevEntry && Math.abs(prevEntry.qty - nextQty) < 0.001);
-      if (same) continue;
-      const filtered = prevRecipe.filter((r) => r.ingredientId !== normalized.id);
-      if (nextQty > 0) filtered.push({ ingredientId: normalized.id, qty: nextQty });
-      p.recipe = filtered;
+      let nextRecipe = normalizeRecipe(p.recipe);
+      let recipeChanged = false;
+
+      if (hasUsageSync) {
+        const prevEntry = nextRecipe.find((r) => r.ingredientId === normalized.id);
+        const nextQty = usageMap.get(p.id) || 0;
+        const same = (!prevEntry && nextQty === 0) || (prevEntry && Math.abs(prevEntry.qty - nextQty) < 0.001);
+        if (!same) {
+          nextRecipe = nextRecipe.filter((r) => r.ingredientId !== normalized.id);
+          if (nextQty > 0) nextRecipe.push({ ingredientId: normalized.id, qty: nextQty });
+          recipeChanged = true;
+        }
+      }
+
+      const usesIngredient = nextRecipe.some((r) => r.ingredientId === normalized.id);
+      if (!recipeChanged && !usesIngredient) continue;
+
+      const nextBuyPrice = nextRecipe.length ? calculateRecipeCost(nextRecipe, latestIngredients) : p.buyPrice;
+      if (!recipeChanged && nextBuyPrice === p.buyPrice) continue;
+
+      p.recipe = nextRecipe;
+      p.buyPrice = nextBuyPrice;
       p.updated_at = ts;
       p.sync_status = 'pending';
       prodStore.put(p);

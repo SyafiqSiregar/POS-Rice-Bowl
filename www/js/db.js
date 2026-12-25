@@ -38,4 +38,5 @@ export {
   toggleUserActive,
   exportBackup,
   importBackup,
+  resetOperationalData,
 } from './db/admin.js';

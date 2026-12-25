@@ -1,6 +1,6 @@
 // Offline-first Service Worker for web browser / Vercel deployments (not registered inside native Capacitor APK).
 
-const CACHE_NAME = 'umami-pos-shell-v1';
+const CACHE_NAME = 'umami-pos-shell-v3';
 
 const PRECACHE_URLS = [
   './',

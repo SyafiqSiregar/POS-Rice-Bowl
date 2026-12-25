@@ -19,6 +19,8 @@ import {
   initDB,
   markRecordsSynced,
   openShift,
+  resetOperationalData,
+  saveIngredient,
   saveProduct,
   voidTransaction,
 } from '../www/js/db.js';
@@ -33,8 +35,8 @@ const products = await getActiveProducts();
 const users = await getAll('users');
 const storeMeta = await getMeta('store');
 
-assert.equal(ingredients.length, 10);
-assert.equal(products.length, 6);
+assert.equal(ingredients.length, 19);
+assert.equal(products.length, 9);
 assert.equal(users.length, 2);
 assert.equal(storeMeta.name, 'UMAMI Rice Bowl');
 
@@ -157,6 +159,29 @@ const backup = await exportBackup(adminActor);
 assert.equal(backup.app, 'umami-rice-bowl-pos');
 await importBackup({ ...backup, app: 'kasir-sumber-rezeki' }, adminActor);
 await importBackup(backup, adminActor);
-assert.equal((await getActiveProducts()).length, 6);
+assert.equal((await getActiveProducts()).length, 9);
 
-console.log('ALL INDEXEDDB INTEGRATION CHECKS PASSED (8/8)');
+// 9. QC fixes: block Rp 0 checkout, auto-recalculate buyPrice on unitCost change, and resetOperationalData
+const zeroProd = (await getActiveProducts()).find((p) => p.price === 0);
+assert.ok(zeroProd);
+await assert.rejects(
+  () =>
+    createTransaction(
+      { items: [{ id: zeroProd.id, qty: 1 }], paymentMethod: 'QRIS', paidAmount: 0 },
+      kasirActor
+    ),
+  /masih Rp 0/i
+);
+
+const berasIng = (await getActiveIngredients()).find((i) => i.name === 'Beras');
+await saveIngredient({ ...berasIng, unitCost: 20 }, adminActor);
+const rblAfterCost = (await getActiveProducts()).find((p) => p.sku === 'RBL-001');
+assert.equal(rblAfterCost.buyPrice, 6221 + 50 * 5); // +5 Rp/g * 50g = +250
+
+await assert.rejects(() => resetOperationalData(kasirActor, kasirActor), /Hanya Admin/i);
+await resetOperationalData(adminActor, adminActor);
+assert.equal((await getTransactions()).length, 0);
+assert.equal((await getActiveProducts()).length, 9);
+assert.equal((await getActiveIngredients()).every((i) => i.stock === 0), true);
+
+console.log('ALL INDEXEDDB INTEGRATION CHECKS PASSED (9/9)');

@@ -325,6 +325,10 @@ export function mountKasir(host, { shiftSlot = null, onInventoryChanged = null }
       toast(`Menu "${product.name}" sedang habis.`, 'error');
       return;
     }
+    if (!(Number(product.price) > 0) && product.allowZeroPrice !== true) {
+      toast(`Harga jual "${product.name}" belum diatur (Rp 0).`, 'error');
+      return;
+    }
     const tracked = isTracked(product);
     if (tracked && product.stock <= 0) {
       toast(`Stok "${product.name}" habis.`, 'error');
@@ -435,30 +439,36 @@ export function mountKasir(host, { shiftSlot = null, onInventoryChanged = null }
       const ingOut = avail.tracked && avail.status === 'out';
       const ingLow = avail.tracked && avail.status === 'low';
       const manualOut = p.available === false || (tracked && p.stock <= 0);
+      const unpriced = !(Number(p.price) > 0) && p.allowZeroPrice !== true;
       const isOut = manualOut || ingOut;
-      const isLow = !isOut && (ingLow || (tracked && p.stock <= 5));
+      const isDisabled = isOut || unpriced;
+      const isLow = !isDisabled && (ingLow || (tracked && p.stock <= 5));
       const outNames = avail.outIngredients.map((i) => i.name).join(', ');
 
       const statusText =
-        p.available === false
-          ? 'Habis'
-          : ingOut
+        unpriced
+          ? 'Harga Belum Diatur'
+          : p.available === false
             ? 'Habis'
-            : tracked && p.stock <= 0
-              ? 'Stok Habis'
-              : ingLow
-                ? `Menipis · ~${avail.maxPortions} porsi`
-                : avail.tracked
-                  ? `~${avail.maxPortions} porsi`
-                  : tracked
-                    ? `Stok: ${p.stock}`
-                    : 'Tersedia';
+            : ingOut
+              ? 'Habis'
+              : tracked && p.stock <= 0
+                ? 'Stok Habis'
+                : ingLow
+                  ? `Menipis · ~${avail.maxPortions} porsi`
+                  : avail.tracked
+                    ? `~${avail.maxPortions} porsi`
+                    : tracked
+                      ? `Stok: ${p.stock}`
+                      : 'Tersedia';
 
-      const stockPill = isOut
-        ? el('span', { class: 'pos-stock-pill is-out' }, 'Habis')
-        : ingLow
-          ? el('span', { class: 'pos-stock-pill is-low num' }, `Menipis · ~${avail.maxPortions} porsi`)
-          : null;
+      const stockPill = unpriced
+        ? el('span', { class: 'pos-stock-pill is-low' }, 'Belum Ada Harga')
+        : isOut
+          ? el('span', { class: 'pos-stock-pill is-out' }, 'Habis')
+          : ingLow
+            ? el('span', { class: 'pos-stock-pill is-low num' }, `Menipis · ~${avail.maxPortions} porsi`)
+            : null;
 
       const thumbContent = p.img
         ? el('img', { src: p.img, alt: p.name, loading: 'lazy' })
@@ -468,10 +478,14 @@ export function mountKasir(host, { shiftSlot = null, onInventoryChanged = null }
         'button',
         {
           type: 'button',
-          class: `product-card ${isOut ? 'is-out-of-stock' : ''}`,
-          'aria-disabled': isOut ? 'true' : null,
+          class: `product-card ${isDisabled ? 'is-out-of-stock' : ''}`,
+          'aria-disabled': isDisabled ? 'true' : null,
           'aria-label': `${p.name}, ${formatRupiah(p.price)}, ${statusText}`,
           onClick: () => {
+            if (unpriced) {
+              toast(`Harga jual "${p.name}" belum diatur (Rp 0).`, 'error');
+              return;
+            }
             if (isOut) {
               const reason = ingOut && outNames ? `Habis: ${outNames}` : 'Stok menu habis';
               toast(`Menu "${p.name}" terkunci (${reason})`, 'error');

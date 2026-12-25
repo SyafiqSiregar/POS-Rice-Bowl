@@ -452,9 +452,9 @@ assert.equal(bpHealth.ok, 2);
 assert.equal(bpHealth.alertCount, 1);
 assert.equal(bpHealth.topCritical[0].id, 'cup');
 
-// 15. UMAMI Rice Bowl default seed: 10 Opsi A ingredients, 6 menus, telur removed from RBL-002..004, Ekstra Telur Rp 4.000
-assert.equal(INITIAL_INGREDIENTS.length, 10);
-assert.equal(INITIAL_PRODUCTS.length, 6);
+// 15. UMAMI Rice Bowl default seed: 19 ingredients (10 food + 9 drink/packaging), 9 menus, telur removed from RBL-002..004, Ekstra Telur Rp 4.000
+assert.equal(INITIAL_INGREDIENTS.length, 19);
+assert.equal(INITIAL_PRODUCTS.length, 9);
 const umamiIngByKey = new Map(INITIAL_INGREDIENTS.map((i) => [i.key, normalizeIngredient({ ...i, id: i.key })]));
 const umamiIngList = Array.from(umamiIngByKey.values());
 const umamiBySku = new Map(INITIAL_PRODUCTS.map((p) => [p.sku, p]));
@@ -473,6 +473,9 @@ const expectedHpp = {
   'RBL-004': 8950,
   'RBL-005': 9040,
   'TOP-001': 1531,
+  'MNM-001': 2099,
+  'MNM-002': 3700,
+  'MNM-003': 2700,
 };
 for (const p of INITIAL_PRODUCTS) {
   const recipe = p.recipeKeys.map((r) => ({ ingredientId: r.key, qty: r.qty }));

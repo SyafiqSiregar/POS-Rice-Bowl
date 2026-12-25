@@ -47,6 +47,14 @@ export async function createTransaction(
     throw new Error(stockCheck.errors[0]);
   }
 
+  for (const item of items) {
+    const p = prodMap.get(item.id);
+    if (p && !(Number(p.price) > 0) && p.allowZeroPrice !== true) {
+      tx.abort();
+      throw new Error(`Harga jual "${p.name}" masih Rp 0. Hubungi Admin untuk mengatur harga di Kelola Menu.`);
+    }
+  }
+
   const ingCheck = validateEntireCart(items, allProducts, allIngredients);
   if (!ingCheck.ok) {
     tx.abort();

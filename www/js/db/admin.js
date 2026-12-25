@@ -178,3 +178,38 @@ export async function importBackup(payload, actor) {
   );
   await txDone(tx);
 }
+
+// Clear operational test/transaction data while preserving accounts, store settings, ingredients, and menu recipes.
+export async function resetOperationalData(approver, actor) {
+  if (!approver || approver.role !== 'admin') {
+    throw new Error('Hanya Admin yang dapat membersihkan data operasional.');
+  }
+  const db = await openDB();
+  const tx = db.transaction(
+    ['transactions', 'shifts', 'expenses', 'stock_logs', 'ingredients', 'products', 'audit_logs'],
+    'readwrite'
+  );
+  for (const name of ['transactions', 'shifts', 'expenses', 'stock_logs']) {
+    tx.objectStore(name).clear();
+  }
+  const ts = nowISO();
+  const ingStore = tx.objectStore('ingredients');
+  const prodStore = tx.objectStore('products');
+  const [ings, prods] = await Promise.all([reqPromise(ingStore.getAll()), reqPromise(prodStore.getAll())]);
+  for (const ing of ings) {
+    if (ing.active === false) continue;
+    ingStore.put({ ...ing, stock: 0, updated_at: ts, sync_status: 'pending' });
+  }
+  for (const prod of prods) {
+    if (prod.active === false) continue;
+    prodStore.put({ ...prod, stock: 0, updated_at: ts, sync_status: 'pending' });
+  }
+  tx.objectStore('audit_logs').put(
+    makeAuditEntry({
+      action: 'RESET_OPERATIONAL_DATA',
+      actor: actor || approver,
+      detail: 'Bersihkan transaksi, shift, pengeluaran, mutasi stok, dan reset stok ke 0',
+    })
+  );
+  await txDone(tx);
+}

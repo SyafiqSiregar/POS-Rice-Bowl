@@ -442,13 +442,19 @@ export function mountLaporan(host) {
       rpt.topProducts.length
         ? el(
             'div',
-            { class: 'list-surface' },
+            { class: 'rpt-top-list' },
             ...rpt.topProducts.map((p, idx) =>
               el(
                 'div',
-                { class: 'data-row' },
-                el('div', { class: 'data-row-main' }, el('strong', null, `${idx + 1}. ${p.name}`), el('span', { class: 'data-row-sub num' }, `${p.qty} terjual`)),
-                el('strong', { class: 'num' }, formatRupiah(p.revenue))
+                { class: 'rpt-top-row' },
+                el('span', { class: `rpt-top-rank num ${idx === 0 ? 'is-first' : ''}` }, String(idx + 1)),
+                el(
+                  'div',
+                  { class: 'rpt-top-info' },
+                  el('strong', { class: 'rpt-top-name' }, p.name),
+                  el('span', { class: 'rpt-top-qty num' }, `${p.qty} terjual`)
+                ),
+                el('strong', { class: 'rpt-top-rev num' }, formatRupiah(p.revenue))
               )
             )
           )

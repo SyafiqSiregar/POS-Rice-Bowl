@@ -5,6 +5,7 @@ import {
   getAll,
   getMeta,
   importBackup,
+  resetOperationalData,
   saveStoreSettings,
   toggleUserActive,
   updateUserPassword,
@@ -20,7 +21,7 @@ import {
   printTestPage,
 } from '../printer.js';
 import { clear, el, formatDateTime } from '../utils.js';
-import { createPasswordField, createSelect, openModal, svgIcon, toast } from '../ui.js';
+import { createPasswordField, createSelect, openModal, requestAdminApproval, svgIcon, toast } from '../ui.js';
 
 export function mountPengaturan(host, { onStoreUpdated = null } = {}) {
   const admin = isAdmin();
@@ -337,6 +338,32 @@ export function mountPengaturan(host, { onStoreUpdated = null } = {}) {
       'Pulihkan Backup'
     );
 
+    const resetBtn = el(
+      'button',
+      {
+        type: 'button',
+        class: 'btn btn-danger-soft btn-sm',
+        onClick: async () => {
+          const res = await requestAdminApproval({
+            title: 'Bersihkan Data Transaksi Uji?',
+            subtitle:
+              'Seluruh transaksi, shift, pengeluaran, dan mutasi stok akan dihapus serta stok bahan direset ke 0. Akun petugas, resep, dan daftar menu tetap aman.',
+            requireReason: false,
+          });
+          if (!res?.admin) return;
+          try {
+            await resetOperationalData(res.admin, getUser());
+            await load();
+            toast('Data uji dibersihkan. Database siap untuk operasional toko.', 'success');
+          } catch (err) {
+            toast(err.message, 'error');
+          }
+        },
+      },
+      svgIcon('trash', 'icon-sm'),
+      'Bersihkan Data Uji'
+    );
+
     return el(
       'div',
       { class: 'report-card' },
@@ -353,7 +380,7 @@ export function mountPengaturan(host, { onStoreUpdated = null } = {}) {
           ? `Backup terakhir: ${formatDateTime(lastBackup)}. Simpan salinan rutin sebelum ganti HP atau hapus data browser.`
           : 'Simpan salinan rutin seluruh produk, transaksi, shift, pengeluaran, dan audit log sebelum ganti HP atau reset perangkat.'
       ),
-      el('div', { class: 'data-row-actions' }, exportBtn, importBtn, fileIn)
+      el('div', { class: 'data-row-actions' }, exportBtn, importBtn, resetBtn, fileIn)
     );
   }
 

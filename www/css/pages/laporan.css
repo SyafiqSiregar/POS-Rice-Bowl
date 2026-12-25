@@ -565,6 +565,67 @@ dialog.modal.modal-wide {
   padding: 8px;
 }
 
+.rpt-top-list {
+  display: flex;
+  flex-direction: column;
+}
+.rpt-top-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 0;
+  border-top: 1px solid var(--border);
+}
+.rpt-top-row:first-child {
+  border-top: none;
+  padding-top: 2px;
+}
+.rpt-top-row:last-child {
+  padding-bottom: 2px;
+}
+.rpt-top-rank {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.rpt-top-rank.is-first {
+  background: var(--primary-soft);
+  color: var(--primary-text);
+}
+.rpt-top-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.rpt-top-name {
+  font-size: 0.84rem;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text-main);
+}
+.rpt-top-qty {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+.rpt-top-rev {
+  flex-shrink: 0;
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: var(--text-main);
+  white-space: nowrap;
+  text-align: right;
+}
+
 .rpt-donut-center {
   display: flex;
   align-items: center;
